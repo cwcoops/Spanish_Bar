@@ -1,0 +1,101 @@
+# Cooper's Bar
+
+A mobile-first drink ordering app for a holiday bar. No accounts, no payments —
+pick a name from a dropdown and order. Built with React + Vite + Tailwind,
+Supabase (Postgres + Realtime) as the backend, deployed to Netlify.
+
+## 1. Set up Supabase (do this first)
+
+1. Go to [supabase.com](https://supabase.com), sign up for a free account, and
+   create a new project (any name/region/password is fine — just save the
+   database password somewhere).
+2. Once the project has finished provisioning, open **SQL Editor** in the left
+   sidebar, click **New query**, paste in the entire contents of
+   [`supabase/schema.sql`](./supabase/schema.sql), and click **Run**.
+   This creates the `drinks` and `orders` tables, opens up access (no
+   login, so both tables allow anyone with your Supabase keys to read/write —
+   fine since this link is only going to your friends), turns on Realtime for
+   both tables, and seeds the starting drinks list.
+3. Go to **Project Settings -> API**. You need two values from that page:
+   - **Project URL**
+   - **anon public** key (under "Project API keys" — *not* the `service_role`
+     key, that one must never be exposed to the browser)
+
+## 2. Configure environment variables
+
+**Locally:**
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and fill in:
+
+```
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-public-key
+```
+
+**On Netlify** (for the deployed site): Site settings -> Environment
+variables -> Add a variable, and add the same two:
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, with the same values.
+Netlify won't have access to your `.env` file (it's gitignored on purpose),
+so this step is required for the live site to work.
+
+## 3. Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open the printed local URL. On an iPhone, use your computer's LAN IP
+(`npm run dev -- --host`) so Safari on the phone can reach it.
+
+## 4. Deploy to Netlify
+
+1. Push this repo to GitHub (already done if you're reading this from the
+   repo).
+2. In Netlify: **Add new site -> Import an existing project**, connect the
+   GitHub repo, and deploy from `main`.
+3. Build settings (Netlify should auto-detect these from `netlify.toml`, but
+   just in case):
+   - Build command: `npm run build`
+   - Publish directory: `dist`
+4. Add the two environment variables from step 2 above in Netlify's site
+   settings, then trigger a deploy (or push a commit).
+5. The `public/_redirects` file (`/* /index.html 200`) is already included so
+   refreshing on any route (e.g. `/bartender/orders`) won't 404.
+
+## App structure
+
+- **Customer flow**: Home -> Categories -> Drink List (per category) ->
+  Checkout. Each order is built from one category visit — ice and comments
+  apply to that whole order, matching the single `ice`/`comment` column on
+  the `orders` table. If someone wants drinks from two categories, they
+  submit two quick orders.
+- **Bartender flow**: only reachable via the small logo in the bottom-right
+  corner of the Home screen (deliberately unstyled so it doesn't look like a
+  button). From there: **Orders** (live, sorted by priority then oldest
+  first, red-tinted "Immediate death" orders, sound + vibration on new
+  orders, badge with pending count), **Drinks** (add/edit/delete/sold-out,
+  reflected live on customer screens), **Order History** (completed orders +
+  average completion time).
+- Order `items` are stored as a snapshot (`name`, `category`, `quantity`) at
+  submit time, so editing or deleting a drink later doesn't change what past
+  orders show.
+
+## Notes / assumptions made while building
+
+- **App name**: I used "Cooper's Bar", taken from the logo you attached
+  ("Team Cat / Cooper's Bar"). Easy to rename — it only appears in
+  `src/pages/Home.jsx` and the `<title>` in `index.html`.
+- **Sound on the bartender's Orders screen**: iOS Safari doesn't support the
+  Vibration API at all, so on iPhone you'll only get the sound (a short
+  synthesized two-tone beep, no audio file needed). Vibration works on
+  Android. The first tap anywhere on the bartender screens "unlocks" audio
+  playback, which iOS Safari requires before letting a page play sound
+  without a fresh tap.
+- **Images**: `public/barman.jpg` and `public/logo.png` are the photos you
+  attached, used as-is (not compressed/resized) — swap the files if you want
+  to update them later, no code changes needed.
