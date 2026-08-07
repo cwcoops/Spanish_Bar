@@ -8,9 +8,9 @@
 -- than assuming) and replaces it with one that allows the two new values.
 do $$
 declare
-  con record;
+  constraint_row record;
 begin
-  for con in
+  for constraint_row in
     select con.conname
     from pg_constraint con
     join pg_class rel on rel.oid = con.conrelid
@@ -19,7 +19,7 @@ begin
       and att.attname = 'category'
       and con.contype = 'c'
   loop
-    execute format('alter table drinks drop constraint %I', con.conname);
+    execute format('alter table drinks drop constraint %I', constraint_row.conname);
   end loop;
 end $$;
 
