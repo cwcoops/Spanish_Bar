@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import Button from '../components/Button'
+import SiestaBanner from '../components/SiestaBanner'
 import { useOrderDraft } from '../context/OrderDraftContext'
 import { supabase } from '../lib/supabaseClient'
 import { PRIORITIES, DEFAULT_PRIORITY } from '../lib/priority'
+
+const TIP_PRESETS = [0, 1, 2, 5, 10]
 
 const NAME_OPTIONS = [
   'Barman',
@@ -29,6 +32,9 @@ export default function Checkout() {
   const [name, setName] = useState('')
   const [otherName, setOtherName] = useState('')
   const [priority, setPriority] = useState(DEFAULT_PRIORITY)
+  const [tip, setTip] = useState(0)
+  const [showCustomTip, setShowCustomTip] = useState(false)
+  const [customTip, setCustomTip] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState(null)
@@ -40,6 +46,7 @@ export default function Checkout() {
   }, [draft.items, navigate])
 
   const finalName = name === 'Other' ? otherName.trim() : name
+  const effectiveTip = showCustomTip ? Math.max(0, parseFloat(customTip) || 0) : tip
   const canSubmit = Boolean(finalName) && !submitting
 
   async function handleSubmit() {
@@ -53,6 +60,7 @@ export default function Checkout() {
       items: draft.items,
       ice: draft.ice,
       comment: draft.comment || null,
+      tip: effectiveTip,
       status: 'pending',
     })
 
@@ -82,6 +90,8 @@ export default function Checkout() {
       <PageHeader title="Checkout" subtitle="Just a couple of details" />
 
       <div className="flex flex-col gap-4 px-4 pt-2">
+        <SiestaBanner />
+
         {draft.items && draft.items.length > 0 && (
           <div className="rounded-2xl bg-white p-4 shadow-soft">
             <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">
@@ -150,6 +160,56 @@ export default function Checkout() {
             ))}
           </select>
         </label>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-semibold text-slate-600">Fancy leaving a tip? 😉</span>
+          <p className="text-xs text-slate-400">
+            Just for bragging rights on the bartender&apos;s leaderboard — nobody&apos;s actually
+            charged anything.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {TIP_PRESETS.map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                onClick={() => {
+                  setTip(amount)
+                  setShowCustomTip(false)
+                }}
+                className={`tap-highlight-none flex min-h-[44px] min-w-[56px] items-center justify-center rounded-xl border px-3 font-semibold tabular-nums ${
+                  !showCustomTip && tip === amount
+                    ? 'border-sky-500 bg-sky-500 text-white'
+                    : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                €{amount}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setShowCustomTip(true)}
+              className={`tap-highlight-none flex min-h-[44px] items-center justify-center rounded-xl border px-3 font-semibold ${
+                showCustomTip
+                  ? 'border-sky-500 bg-sky-500 text-white'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              Other
+            </button>
+          </div>
+          {showCustomTip && (
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.5"
+              value={customTip}
+              onChange={(e) => setCustomTip(e.target.value)}
+              placeholder="Amount in €"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 p-3 text-base text-slate-700 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
+            />
+          )}
+        </div>
 
         {error && <p className="text-sm font-medium text-red-500">{error}</p>}
 

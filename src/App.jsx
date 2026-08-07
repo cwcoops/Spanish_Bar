@@ -7,6 +7,7 @@ import Checkout from './pages/Checkout'
 import BartenderLayout from './pages/bartender/BartenderLayout'
 import Orders from './pages/bartender/Orders'
 import Drinks from './pages/bartender/Drinks'
+import Tips from './pages/bartender/Tips'
 import OrderHistory from './pages/bartender/OrderHistory'
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
           <Route index element={<Navigate to="orders" replace />} />
           <Route path="orders" element={<Orders />} />
           <Route path="drinks" element={<Drinks />} />
+          <Route path="tips" element={<Tips />} />
           <Route path="history" element={<OrderHistory />} />
         </Route>
 

@@ -5,6 +5,8 @@ export const CATEGORIES = [
   { value: 'wine', label: 'Wine', emoji: '🍷' },
   { value: 'water', label: 'Water', emoji: '💧' },
   { value: 'combos', label: 'Combos', emoji: '🍹' },
+  { value: 'snacks', label: 'Snacks', emoji: '🍿' },
+  { value: 'ice_cream', label: 'Ice Cream', emoji: '🍦' },
   { value: 'other', label: 'Other', emoji: '✨' },
 ]
 

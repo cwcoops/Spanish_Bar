@@ -1,8 +1,11 @@
 import { useNavigate } from 'react-router-dom'
 import Button from '../components/Button'
+import SiestaBanner from '../components/SiestaBanner'
+import { useAverageWaitTime } from '../hooks/useAverageWaitTime'
 
 export default function Home() {
   const navigate = useNavigate()
+  const { average: avgWait } = useAverageWaitTime()
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-slate-900">
@@ -23,6 +26,8 @@ export default function Home() {
           </h1>
         </div>
 
+        <SiestaBanner className="mx-auto w-full max-w-xs" />
+
         <div className="flex flex-col items-center gap-4 pb-10">
           <Button
             onClick={() => navigate('/order')}
@@ -30,6 +35,11 @@ export default function Home() {
           >
             Order Now
           </Button>
+          {avgWait !== null && (
+            <p className="text-sm text-sky-100/80">
+              ⏱️ Average wait right now: ~{avgWait} min
+            </p>
+          )}
           <p className="text-sm text-sky-100/80">Pick your name, pick your poison 🍹</p>
         </div>
       </div>

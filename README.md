@@ -21,6 +21,12 @@ Supabase (Postgres + Realtime) as the backend, deployed to Netlify.
    - **anon public** key (under "Project API keys" — *not* the `service_role`
      key, that one must never be exposed to the browser)
 
+**Already ran `schema.sql` before and have a live project?** Don't re-run
+`schema.sql` — it'll fail trying to recreate tables that already exist.
+Instead run [`supabase/002_tips_categories_siesta.sql`](./supabase/002_tips_categories_siesta.sql)
+once in the SQL Editor. It adds tips, the Snacks/Ice Cream categories, and
+siesta mode to an existing database without touching your existing data.
+
 ## 2. Configure environment variables
 
 **Locally:**
@@ -76,14 +82,28 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
   submit two quick orders.
 - **Bartender flow**: only reachable via the small logo in the bottom-right
   corner of the Home screen (deliberately unstyled so it doesn't look like a
-  button). From there: **Orders** (live, sorted by priority then oldest
-  first, red-tinted "Immediate death" orders, sound + vibration on new
-  orders, badge with pending count), **Drinks** (add/edit/delete/sold-out,
-  reflected live on customer screens), **Order History** (completed orders +
-  average completion time).
+  button). A **Siesta mode** toggle sits at the top of every bartender screen.
+  From there: **Orders** (live, sorted by priority then oldest first,
+  red-tinted "Immediate death" orders, sound + vibration on new orders,
+  badge with pending count), **Drinks** (add/edit/delete/sold-out, reflected
+  live on customer screens), **Tips** (total + per-person leaderboard),
+  **History** (completed orders with tips/comments/timings + average
+  completion time).
 - Order `items` are stored as a snapshot (`name`, `category`, `quantity`) at
   submit time, so editing or deleting a drink later doesn't change what past
   orders show.
+- **Tips** are entirely theoretical — nobody is charged anything. It's a fun
+  number attached to the order, shown on the bartender's Tips leaderboard.
+  I used € as the currency; easy to change (search for `€` in
+  `src/pages/Checkout.jsx` and `src/pages/bartender/Tips.jsx`).
+- **Siesta mode**: when the bartender toggles it on, a warning banner
+  appears on Home and Checkout. Orders can still be placed during a siesta,
+  but their wait-time clock doesn't start until siesta ends — this is
+  enforced in the database itself (see `confirmed_at` / `bar_status` /
+  triggers in the schema), not just in the app, so it's correct regardless
+  of which device toggles siesta or places an order. Order History shows
+  "Ordered", "Confirmed", and "Completed" times for every order so you can
+  see exactly when a siesta pushed a confirmation back.
 
 ## Notes / assumptions made while building
 

@@ -1,16 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { priorityLabel } from '../../lib/priority'
+import { durationMinutes } from '../../lib/duration'
 
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function durationMinutes(order) {
-  return Math.max(
-    0,
-    Math.round((new Date(order.completed_at) - new Date(order.created_at)) / 60000)
-  )
 }
 
 export default function OrderHistory() {
@@ -57,7 +51,7 @@ export default function OrderHistory() {
 
   const average =
     orders.length > 0
-      ? Math.round(orders.reduce((sum, o) => sum + durationMinutes(o), 0) / orders.length)
+      ? Math.round(orders.reduce((sum, o) => sum + (durationMinutes(o) ?? 0), 0) / orders.length)
       : null
 
   return (
@@ -79,32 +73,53 @@ export default function OrderHistory() {
         </p>
       )}
 
-      {orders.map((order) => (
-        <div key={order.id} className="rounded-2xl bg-white p-4 shadow-soft">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="font-bold text-slate-800">{order.customer_name}</p>
-              <p className="text-sm text-slate-500">{priorityLabel(order.priority)}</p>
+      {orders.map((order) => {
+        const confirmedAt = order.confirmed_at ?? order.created_at
+        const delayedBySiesta =
+          Math.abs(new Date(confirmedAt) - new Date(order.created_at)) > 60000
+        const tip = Number(order.tip ?? 0)
+
+        return (
+          <div key={order.id} className="rounded-2xl bg-white p-4 shadow-soft">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-bold text-slate-800">{order.customer_name}</p>
+                <p className="text-sm text-slate-500">{priorityLabel(order.priority)}</p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-sm font-semibold text-sky-600">
+                  {durationMinutes(order)} min
+                </p>
+                {tip > 0 && (
+                  <p className="text-xs font-semibold text-amber-600">+€{tip.toFixed(2)} tip</p>
+                )}
+              </div>
             </div>
-            <p className="shrink-0 text-sm font-semibold text-sky-600">
-              {durationMinutes(order)} min
+
+            <ul className="mt-2 flex flex-col gap-1">
+              {order.items.map((item, i) => (
+                <li key={i} className="flex justify-between text-slate-700">
+                  <span>{item.name}</span>
+                  <span className="font-semibold">×{item.quantity}</span>
+                </li>
+              ))}
+            </ul>
+
+            {(order.ice || order.comment) && (
+              <p className="mt-2 text-sm text-slate-500">
+                {order.ice && <span>🧊 Ice</span>}
+                {order.ice && order.comment && <span> · </span>}
+                {order.comment && <span>&ldquo;{order.comment}&rdquo;</span>}
+              </p>
+            )}
+
+            <p className="mt-2 text-xs text-slate-400">
+              Ordered {formatTime(order.created_at)} · Confirmed {formatTime(confirmedAt)}
+              {delayedBySiesta && ' 😴'} · Completed {formatTime(order.completed_at)}
             </p>
           </div>
-
-          <ul className="mt-2 flex flex-col gap-1">
-            {order.items.map((item, i) => (
-              <li key={i} className="flex justify-between text-slate-700">
-                <span>{item.name}</span>
-                <span className="font-semibold">×{item.quantity}</span>
-              </li>
-            ))}
-          </ul>
-
-          <p className="mt-2 text-xs text-slate-400">
-            Ordered {formatTime(order.created_at)} · Completed {formatTime(order.completed_at)}
-          </p>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

@@ -1,12 +1,15 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { PendingOrdersProvider, usePendingOrders } from '../../context/PendingOrdersContext'
+import { useBarStatus } from '../../hooks/useBarStatus'
+import { supabase } from '../../lib/supabaseClient'
 import { unlockAudio } from '../../lib/sound'
 
 const TABS = [
   { to: 'orders', label: 'Orders' },
   { to: 'drinks', label: 'Drinks' },
-  { to: 'history', label: 'Order History' },
+  { to: 'tips', label: 'Tips' },
+  { to: 'history', label: 'History' },
 ]
 
 function TabBar() {
@@ -40,6 +43,42 @@ function TabBar() {
   )
 }
 
+function SiestaToggle() {
+  const { siesta } = useBarStatus()
+  const [updating, setUpdating] = useState(false)
+
+  async function toggle() {
+    setUpdating(true)
+    await supabase
+      .from('bar_status')
+      .update({ siesta: !siesta, updated_at: new Date().toISOString() })
+      .eq('id', 1)
+    setUpdating(false)
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={updating}
+      className={`tap-highlight-none mx-4 mb-3 flex min-h-[44px] items-center justify-between rounded-2xl border px-4 py-2 shadow-soft disabled:opacity-60 ${
+        siesta ? 'border-amber-300 bg-amber-50' : 'border-sky-100 bg-white'
+      }`}
+    >
+      <span className="flex items-center gap-2 font-semibold text-slate-700">
+        <span className="text-lg">😴</span> Siesta mode
+      </span>
+      <span
+        className={`flex h-7 w-12 items-center rounded-full p-1 transition-colors ${
+          siesta ? 'justify-end bg-amber-400' : 'justify-start bg-slate-200'
+        }`}
+      >
+        <span className="h-5 w-5 rounded-full bg-white shadow" />
+      </span>
+    </button>
+  )
+}
+
 function BartenderChrome() {
   const navigate = useNavigate()
 
@@ -66,6 +105,8 @@ function BartenderChrome() {
           Exit
         </button>
       </header>
+
+      <SiestaToggle />
 
       <Outlet />
       <TabBar />
