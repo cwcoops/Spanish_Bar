@@ -152,13 +152,18 @@ export default function DrinkList() {
               <span className="font-semibold text-slate-700">🧊 Ice</span>
             </button>
 
-            <textarea
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder="Anything else for the whole order? (optional)"
-              rows={2}
-              className="w-full rounded-xl border border-slate-200 p-3 text-base text-slate-700 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
-            />
+            <label className="flex flex-col gap-2">
+              <span className="font-semibold text-slate-700">
+                Comments for the bartender
+              </span>
+              <textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Anything extra or special requests? (Optional)"
+                rows={2}
+                className="w-full rounded-xl border border-slate-200 p-3 text-base text-slate-700 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
+              />
+            </label>
           </div>
         )}
       </div>
