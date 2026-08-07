@@ -30,6 +30,8 @@ Instead run these once, in order, in the SQL Editor:
    turns categories from a fixed list into a table the bartender can manage.
 3. [`supabase/004_announcements.sql`](./supabase/004_announcements.sql) —
    adds barman announcements shown on the Home screen.
+4. [`supabase/005_location.sql`](./supabase/005_location.sql) —
+   adds a location field to orders.
 
 All are safe to run against a database that already has drinks/orders in it.
 
@@ -85,10 +87,19 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
   Checkout. Each order is built from one category visit — ice and comments
   apply to that whole order, matching the single `ice`/`comment` column on
   the `orders` table. If someone wants drinks from two categories, they
-  submit two quick orders.
+  submit two quick orders. Checkout also asks **where** the drink should go
+  (pool, poolside, kitchen, etc., with an "Other — please specify" option),
+  required just like the name field, shown to the bartender on every order
+  card so they know where to deliver it.
 - **Bartender flow**: only reachable via the small logo in the top-left
   corner of the Home screen (deliberately unstyled so it doesn't look like a
-  button). A **Siesta mode** toggle sits at the top of every bartender screen.
+  button), and gated behind a passcode (**6767**) the first time on a given
+  device/browser — after that it's remembered (stored in `localStorage`), so
+  the barman isn't asked again. Anyone who lands there by accident gets a
+  big "Back to Home Screen" button. This is a lightweight deterrent, not
+  real security — the passcode lives in the client-side source code, same
+  as everything else in this no-accounts app. A **Siesta mode** toggle sits
+  at the top of every bartender screen.
   From there: **Orders** (live, sorted by priority then oldest first,
   red-tinted "Immediate death" orders, sound + vibration on new orders,
   badge with pending count, Edit/Delete on every order), **Drinks**
@@ -131,12 +142,14 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
 - **App name**: I used "Cooper's Bar", taken from the logo you attached
   ("Team Cat / Cooper's Bar"). Easy to rename — it only appears in
   `src/pages/Home.jsx` and the `<title>` in `index.html`.
-- **Sound on the bartender's Orders screen**: iOS Safari doesn't support the
-  Vibration API at all, so on iPhone you'll only get the sound (a short
-  synthesized two-tone beep, no audio file needed). Vibration works on
-  Android. The first tap anywhere on the bartender screens "unlocks" audio
-  playback, which iOS Safari requires before letting a page play sound
-  without a fresh tap.
+- **Sound on the bartender's Orders screen**: a loud, synthesized two-note
+  chime (no audio file needed) that repeats 3 times so it cuts through a
+  noisy party. iOS Safari doesn't support the Vibration API at all, so on
+  iPhone you'll only get the sound; vibration works on Android too. The
+  first tap anywhere on the bartender screens "unlocks" audio playback,
+  which iOS Safari requires before letting a page play sound without a
+  fresh tap. The loudest this can go is capped by the phone's own volume —
+  make sure the bartender's phone isn't on silent/low volume.
 - **Images**: `public/barman.jpg` and `public/logo.png` are the photos you
   attached, used as-is (not compressed/resized) — swap the files if you want
   to update them later, no code changes needed.

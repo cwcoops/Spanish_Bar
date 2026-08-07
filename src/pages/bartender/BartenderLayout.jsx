@@ -13,6 +13,69 @@ const TABS = [
   { to: 'history', label: 'History' },
 ]
 
+const PASSCODE = '6767'
+const UNLOCK_STORAGE_KEY = 'coopers-bar-barman-unlocked'
+
+function PasscodeGate({ onUnlock }) {
+  const navigate = useNavigate()
+  const [code, setCode] = useState('')
+  const [error, setError] = useState(false)
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    if (code === PASSCODE) {
+      localStorage.setItem(UNLOCK_STORAGE_KEY, 'true')
+      onUnlock()
+    } else {
+      setError(true)
+      setCode('')
+    }
+  }
+
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-sky-50 px-6 pb-safe-b pt-safe-t text-center">
+      <span className="text-5xl">🔒</span>
+      <div>
+        <h1 className="text-2xl font-bold text-slate-800">Barman&apos;s password</h1>
+        <p className="mt-1 text-slate-500">If you&apos;re not the barman... go away 👋</p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="flex w-full max-w-xs flex-col gap-3">
+        <input
+          type="tel"
+          inputMode="numeric"
+          autoComplete="off"
+          autoFocus
+          value={code}
+          onChange={(e) => {
+            setError(false)
+            setCode(e.target.value)
+          }}
+          placeholder="Passcode"
+          className={`min-h-[44px] w-full rounded-xl border p-3 text-center text-lg tracking-[0.5em] focus:outline-none focus:ring-2 ${
+            error
+              ? 'border-red-400 focus:ring-red-200'
+              : 'border-slate-200 focus:border-sky-400 focus:ring-sky-200'
+          }`}
+        />
+        {error && <p className="text-sm font-medium text-red-500">Wrong passcode.</p>}
+        <Button type="submit" disabled={!code} className="w-full">
+          Unlock
+        </Button>
+      </form>
+
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => navigate('/')}
+        className="mt-2 w-full max-w-xs text-lg"
+      >
+        Back to Home Screen
+      </Button>
+    </div>
+  )
+}
+
 function TabBar() {
   const { count } = usePendingOrders()
 
@@ -177,6 +240,14 @@ function BartenderChrome() {
 }
 
 export default function BartenderLayout() {
+  const [unlocked, setUnlocked] = useState(
+    () => localStorage.getItem(UNLOCK_STORAGE_KEY) === 'true'
+  )
+
+  if (!unlocked) {
+    return <PasscodeGate onUnlock={() => setUnlocked(true)} />
+  }
+
   return (
     <PendingOrdersProvider>
       <BartenderChrome />

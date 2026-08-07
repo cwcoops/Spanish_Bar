@@ -3,9 +3,10 @@
 --
 -- (If you already ran an older version of this file, don't re-run this one
 -- — it'll fail trying to recreate tables that already exist. Use the
--- matching numbered migration file instead: 002_tips_categories_siesta.sql,
--- then 003_custom_categories.sql. This file is only for a brand-new
--- project.)
+-- matching numbered migration files instead, in order:
+-- 002_tips_categories_siesta.sql, 003_custom_categories.sql,
+-- 004_announcements.sql, 005_location.sql. This file is only for a
+-- brand-new project.)
 
 create extension if not exists pgcrypto;
 
@@ -30,6 +31,7 @@ create table drinks (
 create table orders (
   id uuid primary key default gen_random_uuid(),
   customer_name text not null,
+  location text,
   priority text not null check (priority in ('immediate','casual','spanish_way')),
   items jsonb not null, -- snapshot: [{ name, category, quantity }]
   ice boolean not null default false,

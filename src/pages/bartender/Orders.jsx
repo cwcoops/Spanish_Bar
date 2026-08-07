@@ -57,6 +57,10 @@ function OrderCard({ order, onEdit }) {
         <p className="shrink-0 text-sm text-slate-400">{formatTime(order.created_at)}</p>
       </div>
 
+      {order.location && (
+        <p className="mt-1 text-sm font-medium text-slate-600">📍 {order.location}</p>
+      )}
+
       {!order.confirmed_at && (
         <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-700">
           😴 Queued — barman&apos;s on siesta

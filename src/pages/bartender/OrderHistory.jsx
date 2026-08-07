@@ -122,6 +122,10 @@ export default function OrderHistory() {
               </div>
             </div>
 
+            {order.location && (
+              <p className="mt-1 text-sm font-medium text-slate-600">📍 {order.location}</p>
+            )}
+
             <ul className="mt-2 flex flex-col gap-1">
               {order.items.map((item, i) => (
                 <li key={i} className="flex justify-between text-slate-700">
