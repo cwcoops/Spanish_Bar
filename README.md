@@ -32,6 +32,9 @@ Instead run these once, in order, in the SQL Editor:
    adds barman announcements shown on the Home screen.
 4. [`supabase/005_location.sql`](./supabase/005_location.sql) —
    adds a location field to orders.
+5. [`supabase/006_drink_options.sql`](./supabase/006_drink_options.sql) —
+   lets the bartender attach a choice (e.g. flavour) to a drink, and adds
+   a demo "Ice Pop" so you can see it working right away.
 
 All are safe to run against a database that already has drinks/orders in it.
 
@@ -120,6 +123,16 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
 - Order `items` are stored as a snapshot (`name`, `category`, `quantity`) at
   submit time, so editing or deleting a drink or category later doesn't
   change what past orders show.
+- **Per-drink customer choices**: from Drinks -> add/edit a drink, toggle
+  "Customer picks an option", give it a name (e.g. "flavour" or "size"),
+  and list the choices one per line. Customers then get a required "Select
+  your flavour" dropdown before they can tick that drink into an order. The
+  chosen option is baked into the order's item name (e.g.
+  "Ice Pop — Strawberry"), so it shows up correctly everywhere an order's
+  items are already displayed, no separate field to look for. A demo
+  "Ice Pop" (under Ice Cream, flavours: Strawberry/Orange/Cola/Lemon) gets
+  added by migration 006 so you can see it working immediately — edit or
+  delete it once you've tried it.
 - **Tips** are entirely theoretical — nobody is charged anything. It's a fun
   number attached to the order, shown on the bartender's Tips leaderboard.
   I used € as the currency; easy to change (search for `€` in

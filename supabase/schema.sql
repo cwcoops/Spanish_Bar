@@ -5,8 +5,8 @@
 -- — it'll fail trying to recreate tables that already exist. Use the
 -- matching numbered migration files instead, in order:
 -- 002_tips_categories_siesta.sql, 003_custom_categories.sql,
--- 004_announcements.sql, 005_location.sql. This file is only for a
--- brand-new project.)
+-- 004_announcements.sql, 005_location.sql, 006_drink_options.sql. This
+-- file is only for a brand-new project.)
 
 create extension if not exists pgcrypto;
 
@@ -25,6 +25,11 @@ create table drinks (
   category_id uuid not null references categories(id) on delete restrict,
   description text,
   sold_out boolean not null default false,
+  -- If set, customers must pick one of option_choices (e.g. option_label
+  -- 'flavour', option_choices '["Strawberry","Orange"]') before this drink
+  -- can be added to an order. Both null means no dropdown is shown.
+  option_label text,
+  option_choices jsonb,
   created_at timestamptz not null default now()
 );
 

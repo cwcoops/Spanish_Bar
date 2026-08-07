@@ -7,7 +7,15 @@ import Modal from '../../components/Modal'
 
 function DrinkForm({ initial, categories, onCancel, onSave, saving }) {
   const [form, setForm] = useState(
-    initial ?? { name: '', category_id: categories[0]?.id ?? '', description: '', sold_out: false }
+    initial ?? {
+      name: '',
+      category_id: categories[0]?.id ?? '',
+      description: '',
+      sold_out: false,
+      hasOptions: false,
+      optionLabel: '',
+      optionChoicesText: '',
+    }
   )
 
   return (
@@ -53,6 +61,49 @@ function DrinkForm({ initial, categories, onCancel, onSave, saving }) {
           className="rounded-xl border border-slate-200 p-3 text-base focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
         />
       </label>
+
+      <button
+        type="button"
+        onClick={() => setForm((f) => ({ ...f, hasOptions: !f.hasOptions }))}
+        className="tap-highlight-none flex min-h-[44px] items-center justify-between rounded-xl border border-slate-200 px-3"
+      >
+        <span className="text-sm font-semibold text-slate-600">
+          Customer picks an option
+        </span>
+        <span
+          className={`flex h-7 w-12 items-center rounded-full p-1 transition-colors ${
+            form.hasOptions ? 'justify-end bg-sky-400' : 'justify-start bg-slate-200'
+          }`}
+        >
+          <span className="h-5 w-5 rounded-full bg-white shadow" />
+        </span>
+      </button>
+
+      {form.hasOptions && (
+        <>
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-semibold text-slate-600">What do we call it?</span>
+            <input
+              type="text"
+              value={form.optionLabel}
+              onChange={(e) => setForm((f) => ({ ...f, optionLabel: e.target.value }))}
+              placeholder="e.g. flavour, size"
+              className="min-h-[44px] rounded-xl border border-slate-200 p-3 text-base focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
+            />
+          </label>
+
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-semibold text-slate-600">Choices (one per line)</span>
+            <textarea
+              value={form.optionChoicesText}
+              onChange={(e) => setForm((f) => ({ ...f, optionChoicesText: e.target.value }))}
+              placeholder={'Strawberry\nOrange\nCola'}
+              rows={4}
+              className="rounded-xl border border-slate-200 p-3 text-base focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
+            />
+          </label>
+        </>
+      )}
 
       <button
         type="button"
@@ -284,11 +335,21 @@ export default function Drinks() {
 
   async function handleSave(form) {
     setSaving(true)
+    const choices = form.hasOptions
+      ? form.optionChoicesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : []
+    const hasChoices = choices.length > 0
+
     const payload = {
       name: form.name.trim(),
       category_id: form.category_id,
       description: form.description.trim() || null,
       sold_out: form.sold_out,
+      option_label: hasChoices ? form.optionLabel.trim() || 'option' : null,
+      option_choices: hasChoices ? choices : null,
     }
 
     const { error } =
@@ -347,6 +408,11 @@ export default function Drinks() {
                       {drink.description && (
                         <p className="mt-0.5 text-sm text-slate-500">{drink.description}</p>
                       )}
+                      {drink.option_choices && drink.option_choices.length > 0 && (
+                        <p className="mt-0.5 text-xs font-medium text-sky-600">
+                          🔽 {drink.option_label || 'option'}: {drink.option_choices.join(', ')}
+                        </p>
+                      )}
                     </div>
                     <div className="flex shrink-0 gap-1">
                       <button
@@ -395,6 +461,9 @@ export default function Drinks() {
                     category_id: modal.category_id,
                     description: modal.description ?? '',
                     sold_out: modal.sold_out,
+                    hasOptions: Boolean(modal.option_choices && modal.option_choices.length > 0),
+                    optionLabel: modal.option_label ?? '',
+                    optionChoicesText: (modal.option_choices ?? []).join('\n'),
                   }
             }
             categories={categories}
