@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import Button from '../components/Button'
 import SiestaBanner from '../components/SiestaBanner'
+import AnnouncementBanner from '../components/AnnouncementBanner'
 import { useAverageWaitTime } from '../hooks/useAverageWaitTime'
 
 export default function Home() {
@@ -26,7 +27,10 @@ export default function Home() {
           </h1>
         </div>
 
-        <SiestaBanner className="mx-auto w-full max-w-xs" />
+        <div className="flex flex-col gap-3">
+          <SiestaBanner className="mx-auto w-full max-w-xs" />
+          <AnnouncementBanner className="mx-auto w-full max-w-xs" />
+        </div>
 
         <div className="flex flex-col items-center gap-4 pb-10">
           <Button

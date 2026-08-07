@@ -28,8 +28,10 @@ Instead run these once, in order, in the SQL Editor:
    tips, the Snacks/Ice Cream categories, and siesta mode.
 2. [`supabase/003_custom_categories.sql`](./supabase/003_custom_categories.sql) —
    turns categories from a fixed list into a table the bartender can manage.
+3. [`supabase/004_announcements.sql`](./supabase/004_announcements.sql) —
+   adds barman announcements shown on the Home screen.
 
-Both are safe to run against a database that already has drinks/orders in it.
+All are safe to run against a database that already has drinks/orders in it.
 
 ## 2. Configure environment variables
 
@@ -111,6 +113,10 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
   number attached to the order, shown on the bartender's Tips leaderboard.
   I used € as the currency; easy to change (search for `€` in
   `src/pages/Checkout.jsx` and `src/pages/bartender/Tips.jsx`).
+- **Announcements**: next to the Siesta toggle, the bartender can type a
+  message and hit Send — it appears live in a box on the Home screen for
+  every customer. Hitting Remove clears it. Sending a new one while one's
+  already showing just replaces it.
 - **Siesta mode**: when the bartender toggles it on, a warning banner
   appears on Home and Checkout. Orders can still be placed during a siesta,
   but their wait-time clock doesn't start until siesta ends — this is

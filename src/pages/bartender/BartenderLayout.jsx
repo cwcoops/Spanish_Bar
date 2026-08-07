@@ -4,6 +4,7 @@ import { PendingOrdersProvider, usePendingOrders } from '../../context/PendingOr
 import { useBarStatus } from '../../hooks/useBarStatus'
 import { supabase } from '../../lib/supabaseClient'
 import { unlockAudio } from '../../lib/sound'
+import Button from '../../components/Button'
 
 const TABS = [
   { to: 'orders', label: 'Orders' },
@@ -79,6 +80,66 @@ function SiestaToggle() {
   )
 }
 
+function AnnouncementControl() {
+  const { announcement } = useBarStatus()
+  const [text, setText] = useState(announcement ?? '')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setText(announcement ?? '')
+  }, [announcement])
+
+  async function send() {
+    if (!text.trim()) return
+    setSaving(true)
+    await supabase
+      .from('bar_status')
+      .update({ announcement: text.trim(), updated_at: new Date().toISOString() })
+      .eq('id', 1)
+    setSaving(false)
+  }
+
+  async function remove() {
+    setSaving(true)
+    await supabase
+      .from('bar_status')
+      .update({ announcement: null, updated_at: new Date().toISOString() })
+      .eq('id', 1)
+    setSaving(false)
+  }
+
+  return (
+    <div className="mx-4 mb-3 flex flex-col gap-2 rounded-2xl border border-sky-100 bg-white p-3 shadow-soft">
+      <span className="flex items-center gap-2 font-semibold text-slate-700">
+        <span className="text-lg">📣</span> Announcement
+      </span>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Tell everyone something…"
+        rows={2}
+        className="rounded-xl border border-slate-200 p-3 text-base focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
+      />
+      <div className="flex gap-2">
+        <Button type="button" disabled={saving || !text.trim()} onClick={send} className="flex-1">
+          {saving ? 'Sending…' : announcement ? 'Update' : 'Send'}
+        </Button>
+        {announcement && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={saving}
+            onClick={remove}
+            className="flex-1"
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function BartenderChrome() {
   const navigate = useNavigate()
 
@@ -107,6 +168,7 @@ function BartenderChrome() {
       </header>
 
       <SiestaToggle />
+      <AnnouncementControl />
 
       <Outlet />
       <TabBar />

@@ -45,10 +45,12 @@ create table orders (
   completed_at timestamptz
 );
 
--- Singleton row tracking whether the barman is currently on siesta.
+-- Singleton row tracking whether the barman is currently on siesta, plus
+-- any announcement currently shown on the customer Home screen.
 create table bar_status (
   id int primary key default 1,
   siesta boolean not null default false,
+  announcement text,
   updated_at timestamptz not null default now(),
   constraint bar_status_singleton check (id = 1)
 );

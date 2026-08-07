@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
-// Reads the single bar_status row (siesta on/off) and stays live via
-// realtime, so the warning on Home/Checkout and the toggle in the
-// bartender header always agree, no refresh needed.
+// Reads the single bar_status row (siesta on/off, current announcement) and
+// stays live via realtime, so Home/Checkout and the bartender header always
+// agree, no refresh needed.
 export function useBarStatus() {
-  const [siesta, setSiesta] = useState(false)
+  const [status, setStatus] = useState({ siesta: false, announcement: null })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -14,11 +14,13 @@ export function useBarStatus() {
     async function load() {
       const { data, error } = await supabase
         .from('bar_status')
-        .select('siesta')
+        .select('siesta, announcement')
         .eq('id', 1)
         .single()
       if (!isMounted) return
-      if (!error && data) setSiesta(data.siesta)
+      if (!error && data) {
+        setStatus({ siesta: data.siesta, announcement: data.announcement })
+      }
       setLoading(false)
     }
     load()
@@ -29,7 +31,7 @@ export function useBarStatus() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'bar_status' },
         (payload) => {
-          setSiesta(payload.new.siesta)
+          setStatus({ siesta: payload.new.siesta, announcement: payload.new.announcement })
         }
       )
       .subscribe()
@@ -40,5 +42,5 @@ export function useBarStatus() {
     }
   }, [])
 
-  return { siesta, loading }
+  return { siesta: status.siesta, announcement: status.announcement, loading }
 }
