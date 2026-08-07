@@ -49,9 +49,9 @@ export default function Home() {
         type="button"
         aria-label="Bartender access"
         onClick={() => navigate('/bartender')}
-        className="tap-highlight-none absolute bottom-safe-b right-safe-r rounded-full opacity-60 active:opacity-100"
+        className="tap-highlight-none absolute left-safe-l top-safe-t rounded-full opacity-60 active:opacity-100"
       >
-        <img src="/logo.png" alt="" className="h-9 w-9 rounded-full" />
+        <img src="/logo.png" alt="" className="h-12 w-12 rounded-full" />
       </button>
     </div>
   )
