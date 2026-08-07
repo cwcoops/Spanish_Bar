@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { priorityLabel } from '../../lib/priority'
 import { durationMinutes } from '../../lib/duration'
+import { useDrinksRealtime } from '../../hooks/useDrinksRealtime'
+import { useCategories } from '../../hooks/useCategories'
+import Button from '../../components/Button'
+import EditOrderModal from '../../components/EditOrderModal'
 
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -10,6 +14,10 @@ function formatTime(iso) {
 export default function OrderHistory() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [editingOrder, setEditingOrder] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
+  const { drinks } = useDrinksRealtime()
+  const { categories } = useCategories()
 
   useEffect(() => {
     let isMounted = true
@@ -41,6 +49,13 @@ export default function OrderHistory() {
           })
         }
       )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'orders' },
+        (payload) => {
+          setOrders((current) => current.filter((o) => o.id !== payload.old.id))
+        }
+      )
       .subscribe()
 
     return () => {
@@ -48,6 +63,16 @@ export default function OrderHistory() {
       supabase.removeChannel(channel)
     }
   }, [])
+
+  async function handleDelete(order) {
+    if (!window.confirm(`Delete ${order.customer_name}'s order from history? This can't be undone.`))
+      return
+    setDeletingId(order.id)
+    const { error } = await supabase.from('orders').delete().eq('id', order.id)
+    if (error) {
+      setDeletingId(null)
+    }
+  }
 
   const average =
     orders.length > 0
@@ -78,6 +103,7 @@ export default function OrderHistory() {
         const delayedBySiesta =
           Math.abs(new Date(confirmedAt) - new Date(order.created_at)) > 60000
         const tip = Number(order.tip ?? 0)
+        const deleting = deletingId === order.id
 
         return (
           <div key={order.id} className="rounded-2xl bg-white p-4 shadow-soft">
@@ -117,9 +143,39 @@ export default function OrderHistory() {
               Ordered {formatTime(order.created_at)} · Confirmed {formatTime(confirmedAt)}
               {delayedBySiesta && ' 😴'} · Completed {formatTime(order.completed_at)}
             </p>
+
+            <div className="mt-3 flex gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={deleting}
+                onClick={() => setEditingOrder(order)}
+                className="flex-1"
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={deleting}
+                onClick={() => handleDelete(order)}
+                className="flex-1"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </Button>
+            </div>
           </div>
         )
       })}
+
+      {editingOrder && (
+        <EditOrderModal
+          order={editingOrder}
+          drinks={drinks}
+          categories={categories}
+          onClose={() => setEditingOrder(null)}
+        />
+      )}
     </div>
   )
 }

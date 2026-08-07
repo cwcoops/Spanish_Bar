@@ -1,15 +1,19 @@
 import { useState } from 'react'
 import { usePendingOrders } from '../../context/PendingOrdersContext'
+import { useDrinksRealtime } from '../../hooks/useDrinksRealtime'
+import { useCategories } from '../../hooks/useCategories'
 import { supabase } from '../../lib/supabaseClient'
 import { priorityLabel } from '../../lib/priority'
 import Button from '../../components/Button'
+import EditOrderModal from '../../components/EditOrderModal'
 
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-function OrderCard({ order }) {
+function OrderCard({ order, onEdit }) {
   const [completing, setCompleting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const isImmediate = order.priority === 'immediate'
 
   async function handleComplete() {
@@ -20,6 +24,15 @@ function OrderCard({ order }) {
       .eq('id', order.id)
     if (error) {
       setCompleting(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!window.confirm(`Delete ${order.customer_name}'s order? This can't be undone.`)) return
+    setDeleting(true)
+    const { error } = await supabase.from('orders').delete().eq('id', order.id)
+    if (error) {
+      setDeleting(false)
     }
   }
 
@@ -69,18 +82,42 @@ function OrderCard({ order }) {
 
       <Button
         onClick={handleComplete}
-        disabled={completing}
+        disabled={completing || deleting}
         variant="secondary"
         className="mt-3 w-full"
       >
         {completing ? 'Completing…' : 'Complete'}
       </Button>
+
+      <div className="mt-2 flex gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={deleting}
+          onClick={() => onEdit(order)}
+          className="flex-1"
+        >
+          Edit
+        </Button>
+        <Button
+          type="button"
+          variant="danger"
+          disabled={deleting}
+          onClick={handleDelete}
+          className="flex-1"
+        >
+          {deleting ? 'Deleting…' : 'Delete'}
+        </Button>
+      </div>
     </div>
   )
 }
 
 export default function Orders() {
   const { orders, loading } = usePendingOrders()
+  const { drinks } = useDrinksRealtime()
+  const { categories } = useCategories()
+  const [editingOrder, setEditingOrder] = useState(null)
 
   return (
     <div className="flex flex-col gap-3 px-4 pt-2">
@@ -93,8 +130,17 @@ export default function Orders() {
       )}
 
       {orders.map((order) => (
-        <OrderCard key={order.id} order={order} />
+        <OrderCard key={order.id} order={order} onEdit={setEditingOrder} />
       ))}
+
+      {editingOrder && (
+        <EditOrderModal
+          order={editingOrder}
+          drinks={drinks}
+          categories={categories}
+          onClose={() => setEditingOrder(null)}
+        />
+      )}
     </div>
   )
 }

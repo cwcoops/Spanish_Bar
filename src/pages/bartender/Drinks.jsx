@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useDrinksRealtime } from '../../hooks/useDrinksRealtime'
+import { useCategories } from '../../hooks/useCategories'
 import { supabase } from '../../lib/supabaseClient'
-import { CATEGORIES } from '../../lib/categories'
 import Button from '../../components/Button'
 import Modal from '../../components/Modal'
 
-const EMPTY_FORM = { name: '', category: CATEGORIES[0].value, description: '', sold_out: false }
-
-function DrinkForm({ initial, onCancel, onSave, saving }) {
-  const [form, setForm] = useState(initial ?? EMPTY_FORM)
+function DrinkForm({ initial, categories, onCancel, onSave, saving }) {
+  const [form, setForm] = useState(
+    initial ?? { name: '', category_id: categories[0]?.id ?? '', description: '', sold_out: false }
+  )
 
   return (
     <form
@@ -32,13 +32,13 @@ function DrinkForm({ initial, onCancel, onSave, saving }) {
       <label className="flex flex-col gap-2">
         <span className="text-sm font-semibold text-slate-600">Category</span>
         <select
-          value={form.category}
-          onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+          value={form.category_id}
+          onChange={(e) => setForm((f) => ({ ...f, category_id: e.target.value }))}
           className="min-h-[44px] rounded-xl border border-slate-200 p-3 text-base focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-200"
         >
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.emoji} {c.name}
             </option>
           ))}
         </select>
@@ -81,16 +81,212 @@ function DrinkForm({ initial, onCancel, onSave, saving }) {
   )
 }
 
+function CategoryManager({ categories, onClose }) {
+  const [adding, setAdding] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newEmoji, setNewEmoji] = useState('🍹')
+  const [editingId, setEditingId] = useState(null)
+  const [editName, setEditName] = useState('')
+  const [editEmoji, setEditEmoji] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function handleAdd() {
+    if (!newName.trim()) return
+    setSaving(true)
+    setError(null)
+    const { error: insertError } = await supabase
+      .from('categories')
+      .insert({ name: newName.trim(), emoji: newEmoji.trim() || '🍹' })
+    setSaving(false)
+    if (insertError) {
+      setError(
+        insertError.code === '23505'
+          ? 'A category with that name already exists.'
+          : "Couldn't add that category — try again."
+      )
+      return
+    }
+    setNewName('')
+    setNewEmoji('🍹')
+    setAdding(false)
+  }
+
+  function startEdit(cat) {
+    setError(null)
+    setEditingId(cat.id)
+    setEditName(cat.name)
+    setEditEmoji(cat.emoji)
+  }
+
+  async function saveEdit() {
+    if (!editName.trim()) return
+    setSaving(true)
+    setError(null)
+    const { error: updateError } = await supabase
+      .from('categories')
+      .update({ name: editName.trim(), emoji: editEmoji.trim() || '🍹' })
+      .eq('id', editingId)
+    setSaving(false)
+    if (updateError) {
+      setError(
+        updateError.code === '23505'
+          ? 'A category with that name already exists.'
+          : "Couldn't save changes — try again."
+      )
+      return
+    }
+    setEditingId(null)
+  }
+
+  async function handleDelete(cat) {
+    setError(null)
+    const { count, error: countError } = await supabase
+      .from('drinks')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', cat.id)
+    if (countError) {
+      setError("Couldn't check that category — try again.")
+      return
+    }
+    if (count > 0) {
+      window.alert(
+        `"${cat.name}" still has ${count} drink${count === 1 ? '' : 's'} in it. Move or delete ${
+          count === 1 ? 'it' : 'them'
+        } first.`
+      )
+      return
+    }
+    if (!window.confirm(`Delete the "${cat.name}" category?`)) return
+    await supabase.from('categories').delete().eq('id', cat.id)
+  }
+
+  return (
+    <Modal title="Manage categories" onClose={onClose}>
+      <div className="flex flex-col gap-2">
+        {categories.map((cat) =>
+          editingId === cat.id ? (
+            <div key={cat.id} className="flex flex-col gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3">
+              <div className="flex gap-2">
+                <input
+                  value={editEmoji}
+                  onChange={(e) => setEditEmoji(e.target.value)}
+                  className="w-16 rounded-xl border border-slate-200 p-3 text-center text-base"
+                />
+                <input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-200 p-3 text-base"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setEditingId(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  disabled={saving || !editName.trim()}
+                  onClick={saveEdit}
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div
+              key={cat.id}
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
+            >
+              <span className="font-semibold text-slate-700">
+                {cat.emoji} {cat.name}
+              </span>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  aria-label="Edit category"
+                  onClick={() => startEdit(cat)}
+                  className="tap-highlight-none flex h-11 w-11 items-center justify-center rounded-full text-sky-600 active:bg-sky-50"
+                >
+                  ✏️
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete category"
+                  onClick={() => handleDelete(cat)}
+                  className="tap-highlight-none flex h-11 w-11 items-center justify-center rounded-full text-red-500 active:bg-red-50"
+                >
+                  🗑️
+                </button>
+              </div>
+            </div>
+          )
+        )}
+
+        {error && <p className="text-sm font-medium text-red-500">{error}</p>}
+
+        {adding ? (
+          <div className="flex flex-col gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3">
+            <div className="flex gap-2">
+              <input
+                value={newEmoji}
+                onChange={(e) => setNewEmoji(e.target.value)}
+                placeholder="🍹"
+                className="w-16 rounded-xl border border-slate-200 p-3 text-center text-base"
+              />
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Category name"
+                className="flex-1 rounded-xl border border-slate-200 p-3 text-base"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                onClick={() => setAdding(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="flex-1"
+                disabled={saving || !newName.trim()}
+                onClick={handleAdd}
+              >
+                {saving ? 'Adding…' : 'Add'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
+            + Add category
+          </Button>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
 export default function Drinks() {
   const { drinks, loading } = useDrinksRealtime()
+  const { categories, loading: categoriesLoading } = useCategories()
   const [modal, setModal] = useState(null) // null | 'add' | drink object
+  const [managingCategories, setManagingCategories] = useState(false)
   const [saving, setSaving] = useState(false)
 
   async function handleSave(form) {
     setSaving(true)
     const payload = {
       name: form.name.trim(),
-      category: form.category,
+      category_id: form.category_id,
       description: form.description.trim() || null,
       sold_out: form.sold_out,
     }
@@ -115,19 +311,26 @@ export default function Drinks() {
 
   return (
     <div className="flex flex-col gap-5 px-4 pt-2">
-      <Button onClick={() => setModal('add')} className="w-full">
-        + Add drink
-      </Button>
+      <div className="flex gap-2">
+        <Button onClick={() => setModal('add')} className="flex-1">
+          + Add drink
+        </Button>
+        <Button variant="secondary" onClick={() => setManagingCategories(true)} className="flex-1">
+          Manage categories
+        </Button>
+      </div>
 
-      {loading && <p className="py-8 text-center text-slate-500">Loading drinks…</p>}
+      {(loading || categoriesLoading) && (
+        <p className="py-8 text-center text-slate-500">Loading drinks…</p>
+      )}
 
-      {CATEGORIES.map((cat) => {
-        const items = drinks.filter((d) => d.category === cat.value)
+      {categories.map((cat) => {
+        const items = drinks.filter((d) => d.category_id === cat.id)
         if (items.length === 0) return null
         return (
-          <section key={cat.value}>
+          <section key={cat.id}>
             <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-400">
-              {cat.emoji} {cat.label}
+              {cat.emoji} {cat.name}
             </h2>
             <div className="flex flex-col gap-2">
               {items.map((drink) => (
@@ -189,16 +392,21 @@ export default function Drinks() {
                 ? undefined
                 : {
                     name: modal.name,
-                    category: modal.category,
+                    category_id: modal.category_id,
                     description: modal.description ?? '',
                     sold_out: modal.sold_out,
                   }
             }
+            categories={categories}
             onCancel={() => setModal(null)}
             onSave={handleSave}
             saving={saving}
           />
         </Modal>
+      )}
+
+      {managingCategories && (
+        <CategoryManager categories={categories} onClose={() => setManagingCategories(false)} />
       )}
     </div>
   )

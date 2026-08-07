@@ -1,17 +1,27 @@
 -- Cooper's Bar — Supabase schema, RLS policies, realtime, and seed data.
 -- Run this once in your Supabase project: SQL Editor -> New query -> paste -> Run.
 --
--- (If you already ran an older version of this file and just want to add
--- tips/new categories/siesta mode to an existing project, use
--- 002_tips_categories_siesta.sql instead — this file is only for a
--- brand-new project.)
+-- (If you already ran an older version of this file, don't re-run this one
+-- — it'll fail trying to recreate tables that already exist. Use the
+-- matching numbered migration file instead: 002_tips_categories_siesta.sql,
+-- then 003_custom_categories.sql. This file is only for a brand-new
+-- project.)
 
 create extension if not exists pgcrypto;
+
+create table categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  emoji text not null default '🍹',
+  created_at timestamptz not null default now()
+);
+
+create unique index categories_name_unique_ci on categories (lower(name));
 
 create table drinks (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  category text not null check (category in ('fizzy_drinks','beers','juices','wine','water','combos','snacks','ice_cream','other')),
+  category_id uuid not null references categories(id) on delete restrict,
   description text,
   sold_out boolean not null default false,
   created_at timestamptz not null default now()
@@ -45,21 +55,24 @@ create table bar_status (
 
 insert into bar_status (id, siesta) values (1, false);
 
+alter table categories enable row level security;
 alter table drinks enable row level security;
 alter table orders enable row level security;
 alter table bar_status enable row level security;
 
 -- No accounts/login in this app — every visitor with the link reads and
 -- writes freely. Fine for a private link shared with friends only.
+create policy "open access" on categories for all using (true) with check (true);
 create policy "open access" on drinks for all using (true) with check (true);
 create policy "open access" on orders for all using (true) with check (true);
 create policy "open access" on bar_status for all using (true) with check (true);
 
--- Realtime: add all three tables to the publication so postgres_changes
+-- Realtime: add all tables to the publication so postgres_changes
 -- subscriptions fire on insert/update/delete. If this errors with
 -- "relation is already member of publication", Realtime is already on for
 -- that table (some projects enable it for every table by default) — ignore
 -- the error and move on.
+alter publication supabase_realtime add table categories;
 alter publication supabase_realtime add table drinks;
 alter publication supabase_realtime add table orders;
 alter publication supabase_realtime add table bar_status;
@@ -97,18 +110,35 @@ create trigger bar_status_confirm_orders
   after update on bar_status
   for each row execute function confirm_queued_orders();
 
--- Seed drinks. "Other" (and the new Snacks / Ice Cream categories) are left
--- empty — add extras later from the bartender's Drinks admin screen.
-insert into drinks (name, category, description) values
-  ('Coke Zero', 'fizzy_drinks', null),
-  ('Amstel Normal', 'beers', null),
-  ('Alhambra', 'beers', null),
-  ('Amstel Lemon', 'beers', null),
-  ('El Aguila', 'beers', null),
-  ('Apple juice', 'juices', null),
-  ('Champagne', 'wine', null),
-  ('Chardonnay', 'wine', null),
-  ('Water', 'water', null),
-  ('Fizzy water', 'water', null),
-  ('Amaretto + Coke', 'combos', null),
-  ('Emelia Special', 'combos', 'Strawberry gin, sprite and orange juice');
+-- Seed categories, then seed drinks by looking up each category's id by
+-- name. "Other" (and Snacks / Ice Cream) are left empty — add drinks to
+-- them later from the bartender's Drinks admin screen. The bartender can
+-- also add, rename, or delete categories entirely from that same screen.
+insert into categories (name, emoji) values
+  ('Fizzy Drinks', '🥤'),
+  ('Beers', '🍺'),
+  ('Juices', '🧃'),
+  ('Wine', '🍷'),
+  ('Water', '💧'),
+  ('Combos', '🍹'),
+  ('Snacks', '🍿'),
+  ('Ice Cream', '🍦'),
+  ('Other', '✨');
+
+insert into drinks (name, category_id, description)
+select v.name, c.id, v.description
+from (values
+  ('Coke Zero', 'Fizzy Drinks', null),
+  ('Amstel Normal', 'Beers', null),
+  ('Alhambra', 'Beers', null),
+  ('Amstel Lemon', 'Beers', null),
+  ('El Aguila', 'Beers', null),
+  ('Apple juice', 'Juices', null),
+  ('Champagne', 'Wine', null),
+  ('Chardonnay', 'Wine', null),
+  ('Water', 'Water', null),
+  ('Fizzy water', 'Water', null),
+  ('Amaretto + Coke', 'Combos', null),
+  ('Emelia Special', 'Combos', 'Strawberry gin, sprite and orange juice')
+) as v(name, category_name, description)
+join categories c on c.name = v.category_name;

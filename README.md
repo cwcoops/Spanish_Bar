@@ -23,9 +23,13 @@ Supabase (Postgres + Realtime) as the backend, deployed to Netlify.
 
 **Already ran `schema.sql` before and have a live project?** Don't re-run
 `schema.sql` — it'll fail trying to recreate tables that already exist.
-Instead run [`supabase/002_tips_categories_siesta.sql`](./supabase/002_tips_categories_siesta.sql)
-once in the SQL Editor. It adds tips, the Snacks/Ice Cream categories, and
-siesta mode to an existing database without touching your existing data.
+Instead run these once, in order, in the SQL Editor:
+1. [`supabase/002_tips_categories_siesta.sql`](./supabase/002_tips_categories_siesta.sql) —
+   tips, the Snacks/Ice Cream categories, and siesta mode.
+2. [`supabase/003_custom_categories.sql`](./supabase/003_custom_categories.sql) —
+   turns categories from a fixed list into a table the bartender can manage.
+
+Both are safe to run against a database that already has drinks/orders in it.
 
 ## 2. Configure environment variables
 
@@ -80,18 +84,29 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
   apply to that whole order, matching the single `ice`/`comment` column on
   the `orders` table. If someone wants drinks from two categories, they
   submit two quick orders.
-- **Bartender flow**: only reachable via the small logo in the bottom-right
+- **Bartender flow**: only reachable via the small logo in the top-left
   corner of the Home screen (deliberately unstyled so it doesn't look like a
   button). A **Siesta mode** toggle sits at the top of every bartender screen.
   From there: **Orders** (live, sorted by priority then oldest first,
   red-tinted "Immediate death" orders, sound + vibration on new orders,
-  badge with pending count), **Drinks** (add/edit/delete/sold-out, reflected
-  live on customer screens), **Tips** (total + per-person leaderboard),
-  **History** (completed orders with tips/comments/timings + average
-  completion time).
+  badge with pending count, Edit/Delete on every order), **Drinks**
+  (add/edit/delete/sold-out, reflected live on customer screens, plus a
+  "Manage categories" screen to add/rename/delete categories), **Tips**
+  (total + per-person leaderboard), **History** (completed orders with
+  tips/comments/timings + average completion time, Edit/Delete on every
+  order too).
+- **Categories are fully barman-managed**, not a fixed list — add, rename,
+  or delete them from Drinks -> Manage categories. A category with drinks
+  still in it can't be deleted (you'll get a message telling you how many
+  are in the way) — move or delete those first.
+- **Editing an order** (pending or in History) lets the bartender rename a
+  drink, change quantities, remove an item, add a different drink from the
+  current menu, or edit the comment. Deleting an order removes it entirely —
+  handy for an accidental duplicate order. Both are live everywhere, same as
+  everything else in the app.
 - Order `items` are stored as a snapshot (`name`, `category`, `quantity`) at
-  submit time, so editing or deleting a drink later doesn't change what past
-  orders show.
+  submit time, so editing or deleting a drink or category later doesn't
+  change what past orders show.
 - **Tips** are entirely theoretical — nobody is charged anything. It's a fun
   number attached to the order, shown on the bartender's Tips leaderboard.
   I used € as the currency; easy to change (search for `€` in

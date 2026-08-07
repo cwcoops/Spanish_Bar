@@ -4,8 +4,8 @@ import PageHeader from '../components/PageHeader'
 import Button from '../components/Button'
 import QuantityStepper from '../components/QuantityStepper'
 import { useDrinksRealtime } from '../hooks/useDrinksRealtime'
+import { useCategories } from '../hooks/useCategories'
 import { useOrderDraft } from '../context/OrderDraftContext'
-import { categoryLabel } from '../lib/categories'
 
 function DrinkRow({ drink, checked, quantity, onToggle, onQtyChange }) {
   const soldOut = drink.sold_out
@@ -59,18 +59,24 @@ function DrinkRow({ drink, checked, quantity, onToggle, onQtyChange }) {
 }
 
 export default function DrinkList() {
-  const { category } = useParams()
+  const { categoryId } = useParams()
   const navigate = useNavigate()
   const { drinks, loading } = useDrinksRealtime()
+  const { categories } = useCategories()
   const { setDraft } = useOrderDraft()
 
   const [selected, setSelected] = useState({})
   const [ice, setIce] = useState(false)
   const [comment, setComment] = useState('')
 
+  const currentCategory = useMemo(
+    () => categories.find((c) => c.id === categoryId),
+    [categories, categoryId]
+  )
+
   const categoryDrinks = useMemo(
-    () => drinks.filter((d) => d.category === category),
-    [drinks, category]
+    () => drinks.filter((d) => d.category_id === categoryId),
+    [drinks, categoryId]
   )
 
   const selectedCount = Object.keys(selected).length
@@ -92,17 +98,18 @@ export default function DrinkList() {
   }
 
   function handleProceed() {
+    const categoryName = currentCategory?.name ?? 'Other'
     const items = Object.entries(selected).map(([id, quantity]) => {
       const drink = drinks.find((d) => d.id === id)
-      return { name: drink.name, category: drink.category, quantity }
+      return { name: drink.name, category: categoryName, quantity }
     })
-    setDraft({ category, items, ice, comment: comment.trim() })
+    setDraft({ category: categoryId, items, ice, comment: comment.trim() })
     navigate('/checkout')
   }
 
   return (
     <div className="min-h-dvh bg-sky-50">
-      <PageHeader title={categoryLabel(category)} onBack={() => navigate('/order')} />
+      <PageHeader title={currentCategory?.name ?? ''} onBack={() => navigate('/order')} />
 
       <div className="flex flex-col gap-3 px-4 pt-2">
         {loading && <p className="py-8 text-center text-slate-500">Loading drinks…</p>}
