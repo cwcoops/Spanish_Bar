@@ -15,7 +15,7 @@ const NAME_OPTIONS = [
   'Other Lovely lady',
   'New Lovely lady',
   'Big gorilla',
-  "Other Lovely lady's possession",
+  'Silly salmon boy',
   'Little hairy man',
   'Little Lady',
   "Noah's good girl",
