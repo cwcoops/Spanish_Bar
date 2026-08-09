@@ -14,7 +14,7 @@ const NAME_OPTIONS = [
   'Lovely lady',
   'Other Lovely lady',
   'New Lovely lady',
-  "Lovely lady's possession",
+  'Big gorilla',
   "Other Lovely lady's possession",
   'Little hairy man',
   'Little Lady',
@@ -22,6 +22,7 @@ const NAME_OPTIONS = [
   'Boldy',
   'Liz',
   'Double A warrior',
+  'Nibbles',
   'Other',
 ]
 
