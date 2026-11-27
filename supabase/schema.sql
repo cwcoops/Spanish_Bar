@@ -6,7 +6,8 @@
 -- matching numbered migration files instead, in order:
 -- 002_tips_categories_siesta.sql, 003_custom_categories.sql,
 -- 004_announcements.sql, 005_location.sql, 006_drink_options.sql,
--- 007_siri_orders.sql. This file is only for a brand-new project.)
+-- 007_siri_orders.sql, 008_siri_smarter.sql. This file is only for a
+-- brand-new project.)
 
 create extension if not exists pgcrypto;
 
@@ -153,9 +154,34 @@ from (values
 join categories c on c.name = v.category_name;
 
 -- ---------------------------------------------------------------------
--- Ordering by voice with Siri (same as 007_siri_orders.sql). The Apple
--- Shortcut calls siri_order() with whatever was said; see the README.
+-- Ordering by voice with Siri (same as 007 + 008). The Apple Shortcut
+-- calls siri_order() with whatever was said; see the README.
 -- ---------------------------------------------------------------------
+
+create schema if not exists extensions;
+create extension if not exists fuzzystrmatch with schema extensions;
+
+-- What each person last said to Siri that still needs an answer.
+create table if not exists siri_pending (
+  name_key text primary key,
+  text text not null,
+  suggestion text,
+  updated_at timestamptz not null default now()
+);
+
+alter table siri_pending enable row level security;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'siri_pending' and policyname = 'open access'
+  ) then
+    create policy "open access" on siri_pending for all using (true) with check (true);
+  end if;
+end $$;
+
+grant select, insert, update, delete on siri_pending to anon, authenticated;
 
 -- Lowercase, strip accents, and turn everything that isn't a letter or a
 -- digit into single spaces: "¡Dos Águilas, por favor!" -> "dos aguilas por favor".
@@ -179,8 +205,10 @@ $$;
 -- hits = how many words of the drink's name were said, total = how many
 -- words its name has, first_hit = whether its first word was said (so
 -- "coke" prefers "Coke Zero" over "Amaretto + Coke"). Plurals count, so
--- "cokes" matches "Coke" and "beer" matches "Beers".
-create or replace function public.siri_drink_scores(p_words text[])
+-- "cokes" matches "Coke" and "beer" matches "Beers". With p_fuzzy, a word
+-- also counts if it sounds the same ("cook" ~ "coke") or is one or two
+-- letters off.
+create or replace function public.siri_drink_scores(p_words text[], p_fuzzy boolean default false)
 returns table (
   id uuid,
   name text,
@@ -196,7 +224,7 @@ returns table (
 )
 language sql
 stable
-set search_path = public
+set search_path = public, extensions
 as $$
   select d.id, d.name, d.sold_out, d.option_label, d.option_choices,
          d.category_id, c.name, d.created_at, s.hits, s.total, s.first_hit
@@ -210,7 +238,13 @@ as $$
       select t.ord,
              (t.tok = any(p_words)
               or (length(t.tok) > 3 and right(t.tok, 1) = 's'
-                  and left(t.tok, length(t.tok) - 1) = any(p_words))) as matched
+                  and left(t.tok, length(t.tok) - 1) = any(p_words))
+              or (p_fuzzy and length(t.tok) >= 3 and exists (
+                    select 1 from unnest(p_words) as w
+                    where length(w) >= 3
+                      and (dmetaphone(w) = dmetaphone(t.tok)
+                           or levenshtein(w, t.tok) <= case when length(t.tok) >= 6 then 2 else 1 end)
+                 ))) as matched
       from regexp_split_to_table(public.siri_normalize(d.name), ' ')
            with ordinality as t(tok, ord)
       where t.tok <> ''
@@ -220,14 +254,19 @@ as $$
   where s.total > 0
 $$;
 
-create or replace function public.siri_order(p_text text, p_name text default null)
-returns json
+-- Works out what was asked for, without placing anything. Returns
+-- ok = true plus the order's details, or ok = false plus what Siri should
+-- say. stage: 0 = no drink worked out yet, 1 = drink known but something's
+-- missing (flavour, location) or sold out, 2 = complete.
+create or replace function public.siri_parse(p_text text)
+returns jsonb
 language plpgsql
-set search_path = public
+stable
+set search_path = public, extensions
 as $$
 declare
-  v_raw text := left(trim(coalesce(p_text, '')), 300);
-  v_name text := coalesce(nullif(left(trim(coalesce(p_name, '')), 40), ''), 'Someone via Siri');
+  v_raw text := left(trim(coalesce(p_text, '')), 400);
+  v_fuzzy_words text[];
   v_text text;
   v_match text;
   v_ice boolean := false;
@@ -268,12 +307,10 @@ declare
   v_item_name text;
   v_say_item text;
   v_choice_is_none boolean := false;
-  v_siesta boolean;
-  v_msg text;
 begin
   v_text := public.siri_normalize(v_raw);
   if v_text = '' then
-    return json_build_object('ok', false, 'message',
+    return jsonb_build_object('ok', false, 'stage', 0, 'message',
       'Sorry, I didn''t catch that. Try something like: a Coke Zero to the pool.');
   end if;
 
@@ -430,12 +467,12 @@ begin
       where d.category_id = v_cat_id and not d.sold_out;
 
       if v_count = 0 then
-        return json_build_object('ok', false, 'message',
+        return jsonb_build_object('ok', false, 'stage', 0, 'message',
           'Sorry, we''re all out of ' || v_cat_name || ' right now.');
       elsif v_count > 1 then
-        return json_build_object('ok', false, 'message',
-          'Which one? In ' || v_cat_name || ' we''ve got ' || v_list
-          || '. Try again with the name, like: ' || v_first || ' ' || v_spoken_place || '.');
+        return jsonb_build_object('ok', false, 'stage', 0, 'message',
+          'Which one? In ' || v_cat_name || ' we''ve got '
+          || regexp_replace(v_list, ', ([^,]*)$', ' or \1') || '.');
       end if;
 
       select d.name, d.sold_out, d.option_label, d.option_choices, v_cat_name
@@ -457,8 +494,8 @@ begin
       and s.first_hit = v_best_first;
 
     if v_count > 1 then
-      return json_build_object('ok', false, 'message',
-        'Did you mean ' || v_list || '? Try again with the full name.');
+      return jsonb_build_object('ok', false, 'stage', 0, 'message',
+        'Did you mean ' || v_list || '?');
     end if;
 
     v_have_drink := true;
@@ -470,6 +507,33 @@ begin
   end if;
 
   if not v_have_drink then
+    -- Nothing on the menu matched exactly. Try words that sound alike or
+    -- are spelt nearly the same (Siri hearing "cook" or "Coca-Cola" for
+    -- "coke"), and if one fits, ask rather than guess. The caller
+    -- remembers the suggestion so a plain "yes" next time orders it.
+    select coalesce(array_agg(w), '{}')
+    into v_fuzzy_words
+    from unnest(v_words) as w
+    where length(w) >= 3
+      and w not in ('the','and','for','two','three','four','five','six','seven','eight',
+                    'nine','ten','one','please','can','could','would','get','got','have',
+                    'want','like','some','with','order','drink','drinks','give','bring',
+                    'another','more','you','your','thanks','thank','mate','just','also',
+                    'yes','yeah','yep','okay','couple','pair','several');
+
+    select s.name
+    into v_first
+    from public.siri_drink_scores(v_fuzzy_words, true) s
+    where s.hits > 0 and not s.sold_out
+    order by s.hits desc, s.hits::numeric / s.total desc, s.first_hit desc, s.created_at, s.name
+    limit 1;
+
+    if found then
+      return jsonb_build_object('ok', false, 'stage', 0,
+        'message', 'Did you mean ' || v_first || '? Say yes to order it.',
+        'suggestion', v_first);
+    end if;
+
     select string_agg(x.name, ', ' order by x.created_at)
     into v_list
     from (
@@ -479,14 +543,14 @@ begin
       order by c.created_at
       limit 6
     ) x;
-    return json_build_object('ok', false, 'message',
+    return jsonb_build_object('ok', false, 'stage', 0, 'message',
       'Sorry, I couldn''t find that on the menu. We''ve got '
       || coalesce(v_list, 'nothing at the moment')
       || '. Try again with a drink name, like: a Coke Zero to the pool.');
   end if;
 
   if v_drink_sold_out then
-    return json_build_object('ok', false, 'message',
+    return jsonb_build_object('ok', false, 'stage', 1, 'message',
       'Sorry, ' || v_drink_name || ' is sold out right now.');
   end if;
 
@@ -529,11 +593,10 @@ begin
              (array_agg(e.ch order by e.ord))[1]
       into v_choice_list, v_first
       from jsonb_array_elements_text(v_choices) with ordinality as e(ch, ord);
-      return json_build_object('ok', false, 'message',
+      return jsonb_build_object('ok', false, 'stage', 1, 'message',
         'Which ' || coalesce(nullif(rtrim(trim(v_option_label), '?: '), ''), 'option')
-        || ' for the ' || v_drink_name || '? ' || v_choice_list
-        || '. Try again with it, like: ' || v_first || ' ' || v_drink_name
-        || ' ' || v_spoken_place || '.');
+        || ' for the ' || v_drink_name || '? '
+        || regexp_replace(v_choice_list, ', ([^,]*)$', ' or \1') || '.');
     end if;
 
     v_item_name := v_drink_name || ' — ' || v_choice;
@@ -544,32 +607,113 @@ begin
 
   -- Location is required, same as on the checkout screen.
   if v_location is null then
-    return json_build_object('ok', false, 'message',
-      'Where should the ' || v_say_item || ' go? Try again with a place, like: '
-      || lower(v_qty_words[v_qty]) || ' ' || v_say_item || ' to the poolside.');
+    return jsonb_build_object('ok', false, 'stage', 1, 'message',
+      'Where should the ' || v_say_item || ' go?');
   end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'stage', 2,
+    'item_name', v_item_name,
+    'say_item', v_say_item,
+    'category', v_category_name,
+    'quantity', v_qty,
+    'quantity_word', v_qty_words[v_qty],
+    'ice', v_ice,
+    'priority', v_priority,
+    'location', v_location,
+    'spoken_place', v_spoken_place,
+    'heard', v_raw
+  );
+end;
+$$;
+
+-- What the Apple Shortcut calls. Combines a follow-up answer with the
+-- person's previous unfinished request, places the order when it's
+-- complete, and returns the sentence for Siri to read back.
+create or replace function public.siri_order(p_text text, p_name text default null)
+returns json
+language plpgsql
+set search_path = public, extensions
+as $$
+declare
+  v_name text := coalesce(nullif(left(trim(coalesce(p_name, '')), 40), ''), 'Someone via Siri');
+  v_key text;
+  v_said text := left(trim(coalesce(p_text, '')), 200);
+  v_is_yes boolean;
+  v_has_pending boolean;
+  v_pending_text text;
+  v_pending_suggestion text;
+  v_new jsonb;
+  v_combined jsonb;
+  v_result jsonb;
+  v_used text;
+  v_siesta boolean;
+  v_msg text;
+begin
+  v_key := lower(v_name);
+
+  delete from siri_pending where updated_at < now() - interval '1 hour';
+
+  select sp.text, sp.suggestion
+  into v_pending_text, v_pending_suggestion
+  from siri_pending sp
+  where sp.name_key = v_key and sp.updated_at > now() - interval '5 minutes';
+  v_has_pending := found;
+
+  v_is_yes := public.siri_normalize(v_said)
+    ~ '^(yes|yeah|yep|yup|ya|yea|yes yes|sure|correct|si|ok|okay|go on|thats it|that one|please)( (please|thanks|thank you|mate|go on|it is|that one))*$';
+
+  if v_has_pending and v_is_yes and v_pending_suggestion is not null then
+    -- "Did you mean Coke Zero?" -> "yes"
+    v_used := v_pending_text || ' ' || v_pending_suggestion;
+    v_result := public.siri_parse(v_used);
+  else
+    v_used := v_said;
+    v_new := public.siri_parse(v_said);
+    v_result := v_new;
+    -- Not complete on its own: maybe it answers the last question.
+    if not (v_new->>'ok')::boolean and v_has_pending and not v_is_yes then
+      v_combined := public.siri_parse(v_pending_text || ' ' || v_said);
+      if (v_combined->>'stage')::int > (v_new->>'stage')::int then
+        v_result := v_combined;
+        v_used := v_pending_text || ' ' || v_said;
+      end if;
+    end if;
+  end if;
+
+  if not (v_result->>'ok')::boolean then
+    insert into siri_pending (name_key, text, suggestion, updated_at)
+    values (v_key, left(v_used, 300), v_result->>'suggestion', now())
+    on conflict (name_key) do update
+      set text = excluded.text, suggestion = excluded.suggestion, updated_at = excluded.updated_at;
+    return json_build_object('ok', false, 'message', v_result->>'message');
+  end if;
+
+  delete from siri_pending where name_key = v_key;
 
   insert into orders (customer_name, location, priority, items, ice, comment, tip, status)
   values (
     v_name,
-    v_location,
-    v_priority,
+    v_result->>'location',
+    v_result->>'priority',
     jsonb_build_array(jsonb_build_object(
-      'name', v_item_name,
-      'category', v_category_name,
-      'quantity', v_qty
+      'name', v_result->>'item_name',
+      'category', v_result->>'category',
+      'quantity', (v_result->>'quantity')::int
     )),
-    v_ice,
-    'Ordered by Siri: "' || left(v_raw, 200) || '"',
+    (v_result->>'ice')::boolean,
+    'Ordered by Siri: "' || left(v_result->>'heard', 200) || '"',
     0,
     'pending'
   );
 
-  v_msg := 'Got it, ' || v_name || '! ' || v_qty_words[v_qty] || ' ' || v_say_item
-    || case when v_ice then ' with ice' else '' end
-    || ', heading ' || v_spoken_place || '.';
+  v_msg := 'Got it, ' || v_name || '! ' || (v_result->>'quantity_word') || ' '
+    || (v_result->>'say_item')
+    || case when (v_result->>'ice')::boolean then ' with ice' else '' end
+    || ', heading ' || (v_result->>'spoken_place') || '.';
 
-  if v_priority = 'immediate' then
+  if v_result->>'priority' = 'immediate' then
     v_msg := v_msg || ' Marked as Immediate death.';
   end if;
 
@@ -583,8 +727,9 @@ end;
 $$;
 
 grant execute on function public.siri_normalize(text) to anon, authenticated;
-grant execute on function public.siri_drink_scores(text[]) to anon, authenticated;
+grant execute on function public.siri_drink_scores(text[], boolean) to anon, authenticated;
+grant execute on function public.siri_parse(text) to anon, authenticated;
 grant execute on function public.siri_order(text, text) to anon, authenticated;
 
--- Make the new function available to the API straight away.
+-- Make the changes available to the API straight away.
 notify pgrst, 'reload schema';

@@ -38,6 +38,9 @@ Instead run these once, in order, in the SQL Editor:
 6. [`supabase/007_siri_orders.sql`](./supabase/007_siri_orders.sql) —
    lets people order by voice with Siri (see "Ordering with Siri" below).
    Safe to run more than once.
+7. [`supabase/008_siri_smarter.sql`](./supabase/008_siri_smarter.sql) —
+   smarter Siri: "Did you mean Coke Zero?" for sound-alikes, and follow-up
+   answers ("Which flavour?" -> "strawberry") without repeating the order.
 
 All are safe to run against a database that already has drinks/orders in it.
 
@@ -189,6 +192,11 @@ What it understands:
 - **Urgency**: "urgent", "asap", "quickly", "dying" etc. -> Immediate
   death; "casual" -> Casual; otherwise Spanish way (same default as the
   checkout).
+- **Sound-alikes**: if Siri mishears ("a cook", "Coca-Cola"), it asks
+  "Did you mean Coke Zero?" — just say **yes** next.
+- **Follow-ups**: when Siri asks something (where to, which flavour,
+  which beer), just answer it ("strawberry", "the pool") — it's combined
+  with what you said before. Remembered per person for 5 minutes.
 - Every Siri order's comment shows exactly what was said ("Ordered by
   Siri: ...") so the barman can double-check. Tip is 0.
 
