@@ -118,6 +118,8 @@ declare
   v_choice text;
   v_choice_list text;
   v_item_name text;
+  v_say_item text;
+  v_choice_is_none boolean := false;
   v_siesta boolean;
   v_msg text;
 begin
@@ -360,13 +362,27 @@ begin
     order by s.n desc, e.ord
     limit 1;
 
+    -- Nothing said about it: if one of the choices means "none" (N/A,
+    -- None, Plain, ...), use that rather than making them say it.
+    if not found then
+      select e.ch
+      into v_choice
+      from jsonb_array_elements_text(v_choices) with ordinality as e(ch, ord)
+      where public.siri_normalize(e.ch) in
+        ('n a', 'na', 'none', 'no', 'nothing', 'plain', 'normal', 'regular',
+         'standard', 'no extra', 'no extras', 'without', 'neither', 'just plain')
+      order by e.ord
+      limit 1;
+      v_choice_is_none := found;
+    end if;
+
     if not found then
       select string_agg(e.ch, ', ' order by e.ord),
              (array_agg(e.ch order by e.ord))[1]
       into v_choice_list, v_first
       from jsonb_array_elements_text(v_choices) with ordinality as e(ch, ord);
       return json_build_object('ok', false, 'message',
-        'Which ' || coalesce(nullif(trim(v_option_label), ''), 'option')
+        'Which ' || coalesce(nullif(rtrim(trim(v_option_label), '?: '), ''), 'option')
         || ' for the ' || v_drink_name || '? ' || v_choice_list
         || '. Try again with it, like: ' || v_first || ' ' || v_drink_name
         || ' ' || v_spoken_place || '.');
@@ -375,11 +391,14 @@ begin
     v_item_name := v_drink_name || ' — ' || v_choice;
   end if;
 
+  -- What Siri says: leave out a "none" choice ("Coke Zero", not "Coke Zero N/A").
+  v_say_item := case when v_choice_is_none then v_drink_name else v_item_name end;
+
   -- Location is required, same as on the checkout screen.
   if v_location is null then
     return json_build_object('ok', false, 'message',
-      'Where should the ' || v_item_name || ' go? Try again with a place, like: '
-      || lower(v_qty_words[v_qty]) || ' ' || v_item_name || ' to the poolside.');
+      'Where should the ' || v_say_item || ' go? Try again with a place, like: '
+      || lower(v_qty_words[v_qty]) || ' ' || v_say_item || ' to the poolside.');
   end if;
 
   insert into orders (customer_name, location, priority, items, ice, comment, tip, status)
@@ -398,7 +417,7 @@ begin
     'pending'
   );
 
-  v_msg := 'Got it, ' || v_name || '! ' || v_qty_words[v_qty] || ' ' || v_item_name
+  v_msg := 'Got it, ' || v_name || '! ' || v_qty_words[v_qty] || ' ' || v_say_item
     || case when v_ice then ' with ice' else '' end
     || ', heading ' || v_spoken_place || '.';
 
