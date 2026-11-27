@@ -1,0 +1,423 @@
+-- Cooper's Bar — migration 007: order by voice with Siri.
+-- Run this ONCE in the SQL Editor of your already-set-up project (safe to
+-- run again: it only creates/replaces functions, never touches your data).
+--
+-- Adds a function the Apple Shortcut calls with whatever was said to Siri,
+-- e.g. "two cokes with ice to the poolside". It works out the drink,
+-- quantity, ice, location and urgency, places a normal order (so the
+-- barman's screen beeps and shows it like any other), and returns a short
+-- sentence for Siri to read back. If it can't work something out, it
+-- places nothing and tells the person what to say instead.
+
+-- Lowercase, strip accents, and turn everything that isn't a letter or a
+-- digit into single spaces: "¡Dos Águilas, por favor!" -> "dos aguilas por favor".
+create or replace function public.siri_normalize(p_text text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select trim(regexp_replace(
+    lower(translate(
+      coalesce(p_text, ''),
+      'áàâäãéèêëíìîïóòôöõúùûüñçÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ',
+      'aaaaaeeeeiiiiooooouuuuncAAAAAEEEEIIIIOOOOOUUUUNC'
+    )),
+    '[^a-z0-9]+', ' ', 'g'
+  ))
+$$;
+
+-- Scores every drink on the menu against the words that were said.
+-- hits = how many words of the drink's name were said, total = how many
+-- words its name has, first_hit = whether its first word was said (so
+-- "coke" prefers "Coke Zero" over "Amaretto + Coke"). Plurals count, so
+-- "cokes" matches "Coke" and "beer" matches "Beers".
+create or replace function public.siri_drink_scores(p_words text[])
+returns table (
+  id uuid,
+  name text,
+  sold_out boolean,
+  option_label text,
+  option_choices jsonb,
+  category_id uuid,
+  category_name text,
+  created_at timestamptz,
+  hits int,
+  total int,
+  first_hit boolean
+)
+language sql
+stable
+set search_path = public
+as $$
+  select d.id, d.name, d.sold_out, d.option_label, d.option_choices,
+         d.category_id, c.name, d.created_at, s.hits, s.total, s.first_hit
+  from drinks d
+  join categories c on c.id = d.category_id
+  cross join lateral (
+    select count(*) filter (where z.matched)::int as hits,
+           count(*)::int as total,
+           coalesce((array_agg(z.matched order by z.ord))[1], false) as first_hit
+    from (
+      select t.ord,
+             (t.tok = any(p_words)
+              or (length(t.tok) > 3 and right(t.tok, 1) = 's'
+                  and left(t.tok, length(t.tok) - 1) = any(p_words))) as matched
+      from regexp_split_to_table(public.siri_normalize(d.name), ' ')
+           with ordinality as t(tok, ord)
+      where t.tok <> ''
+        and t.tok not in ('a','an','the','and','of','with','to','for','in','on','me','my','some')
+    ) z
+  ) s
+  where s.total > 0
+$$;
+
+create or replace function public.siri_order(p_text text, p_name text default null)
+returns json
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_raw text := left(trim(coalesce(p_text, '')), 300);
+  v_name text := coalesce(nullif(left(trim(coalesce(p_name, '')), 40), ''), 'Someone via Siri');
+  v_text text;
+  v_match text;
+  v_ice boolean := false;
+  v_words text[];
+  v_digits text[];
+  v_qty int := 1;
+  v_qty_words text[] := array['One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten'];
+  v_priority text := 'spanish_way';
+  v_location text;
+  v_place text[];
+  v_spoken_place text;
+  -- the chosen drink
+  v_have_drink boolean := false;
+  v_drink_name text;
+  v_drink_sold_out boolean;
+  v_option_label text;
+  v_choices jsonb;
+  v_category_name text;
+  -- best drink overall
+  v_best_found boolean;
+  v_best_name text;
+  v_best_sold_out boolean;
+  v_best_option_label text;
+  v_best_choices jsonb;
+  v_best_category text;
+  v_best_hits int;
+  v_best_total int;
+  v_best_first boolean;
+  -- category that was named in full (e.g. "a beer")
+  v_cat_found boolean;
+  v_cat_id uuid;
+  v_cat_name text;
+  v_count int;
+  v_list text;
+  v_first text;
+  v_choice text;
+  v_choice_list text;
+  v_item_name text;
+  v_siesta boolean;
+  v_msg text;
+begin
+  v_text := public.siri_normalize(v_raw);
+  if v_text = '' then
+    return json_build_object('ok', false, 'message',
+      'Sorry, I didn''t catch that. Try something like: a Coke Zero to the pool.');
+  end if;
+
+  -- Ice. "ice pop" / "ice cream" / "ice lolly" are things, not ice.
+  v_match := ' ' || v_text || ' ';
+  if v_match ~ '\m(no|without) ice\M' then
+    v_ice := false;
+  elsif v_match ~ '\mice\M(?! (pop|pops|cream|creams|lolly|lollies)\M)'
+        or v_match ~ '\mon the rocks\M' then
+    v_ice := true;
+  end if;
+  v_match := regexp_replace(v_match, '\m(no|without) ice\M', ' ', 'g');
+  v_match := regexp_replace(v_match, '\mice\M(?! (pop|pops|cream|creams|lolly|lollies)\M)', ' ', 'g');
+  v_match := regexp_replace(v_match, '\mon the rocks\M', ' ', 'g');
+
+  -- Urgency. Default matches the checkout screen's default.
+  if v_match ~ '\m(urgent|urgently|asap|emergency|immediately|immediate|dying|desperate|quick|quickly|hurry|right now)\M' then
+    v_priority := 'immediate';
+  elsif v_match ~ '\m(casual|casually)\M' then
+    v_priority := 'casual';
+  end if;
+
+  -- Location, most specific first. The matched words are removed so they
+  -- can't be mistaken for part of a drink's name.
+  if v_match ~ '\m(pool ?side|sun ?loungers?|loungers?|sun ?beds?)\M' then
+    v_location := 'Poolside / sun loungers';
+    v_match := regexp_replace(v_match, '\m(pool ?side|sun ?loungers?|loungers?|sun ?beds?)\M', ' ', 'g');
+  elsif v_match ~ '\m(dart ?boards?|darts|outdoor table|outside table)\M' then
+    v_location := 'Dart board / outdoor table';
+    v_match := regexp_replace(v_match, '\m(dart ?boards?|darts|outdoor table|outside table)\M', ' ', 'g');
+  elsif v_match ~ '\mkitchen\M' then
+    if v_match ~ '\m(upstairs|up stairs)\M' then
+      v_location := 'Kitchen upstairs';
+    elsif v_match ~ '\m(downstairs|down stairs)\M' then
+      v_location := 'Kitchen downstairs';
+    else
+      v_location := 'Kitchen';
+    end if;
+    v_match := regexp_replace(v_match, '\m(kitchen|upstairs|up stairs|downstairs|down stairs)\M', ' ', 'g');
+  elsif v_match ~ '\mbalcony\M' then
+    v_location := 'Balcony upstairs';
+    v_match := regexp_replace(v_match, '\m(balcony|upstairs|up stairs)\M', ' ', 'g');
+  elsif v_match ~ '\m(lounge|living room|sofa|couch)\M' then
+    v_location := 'Lounge upstairs';
+    v_match := regexp_replace(v_match, '\m(lounge|living room|sofa|couch|upstairs|up stairs)\M', ' ', 'g');
+  elsif v_match ~ '\m(downstairs|down stairs|indoors|inside)\M' then
+    v_location := 'Downstairs indoors';
+    v_match := regexp_replace(v_match, '\m(downstairs|down stairs|indoors|inside)\M', ' ', 'g');
+  elsif v_match ~ '\m(swimming pool|pool)\M' then
+    v_location := 'Pool';
+    v_match := regexp_replace(v_match, '\m(swimming pool|pool)\M', ' ', 'g');
+  else
+    -- Somewhere not on the list, e.g. "... to the hot tub" -> "Hot Tub".
+    v_place := regexp_match(v_match, '\m(to|at|by|in|on|near|over) the ([a-z]+( [a-z]+){0,2}) *$');
+    if v_place is not null then
+      v_location := initcap(v_place[2]);
+      v_match := regexp_replace(v_match, '\m(to|at|by|in|on|near|over) the ([a-z]+( [a-z]+){0,2}) *$', ' ');
+    end if;
+  end if;
+
+  -- How Siri says where it's going: "to the poolside", "downstairs", ...
+  v_spoken_place := case v_location
+    when 'Poolside / sun loungers' then 'to the poolside'
+    when 'Dart board / outdoor table' then 'to the dart board'
+    when 'Balcony upstairs' then 'to the balcony'
+    when 'Lounge upstairs' then 'to the lounge'
+    when 'Downstairs indoors' then 'downstairs'
+    else 'to the ' || lower(coalesce(v_location, 'pool'))
+  end;
+
+  -- Quantity.
+  v_digits := regexp_match(v_match, '\m(10|[1-9])\M');
+  if v_digits is not null then
+    v_qty := v_digits[1]::int;
+  elsif v_match ~ '\mten\M' then v_qty := 10;
+  elsif v_match ~ '\mnine\M' then v_qty := 9;
+  elsif v_match ~ '\meight\M' then v_qty := 8;
+  elsif v_match ~ '\mseven\M' then v_qty := 7;
+  elsif v_match ~ '\msix\M' then v_qty := 6;
+  elsif v_match ~ '\mfive\M' then v_qty := 5;
+  elsif v_match ~ '\mfour\M' then v_qty := 4;
+  elsif v_match ~ '\m(three|several)\M' then v_qty := 3;
+  elsif v_match ~ '\m(two|couple|pair)\M' then v_qty := 2;
+  end if;
+
+  -- Words that were said, plus their singular forms ("cokes" -> "coke").
+  select coalesce(array_agg(distinct x.w), '{}')
+  into v_words
+  from (
+    select t.tok as w
+    from regexp_split_to_table(trim(v_match), ' +') as t(tok)
+    where t.tok <> ''
+    union
+    select left(t.tok, length(t.tok) - 1)
+    from regexp_split_to_table(trim(v_match), ' +') as t(tok)
+    where length(t.tok) > 3 and right(t.tok, 1) = 's'
+  ) x;
+
+  -- Best-matching drink overall.
+  select s.name, s.sold_out, s.option_label, s.option_choices, s.category_name,
+         s.hits, s.total, s.first_hit
+  into v_best_name, v_best_sold_out, v_best_option_label, v_best_choices, v_best_category,
+       v_best_hits, v_best_total, v_best_first
+  from public.siri_drink_scores(v_words) s
+  where s.hits > 0
+  order by s.hits desc, s.hits::numeric / s.total desc, s.first_hit desc, s.created_at, s.name
+  limit 1;
+  v_best_found := found;
+
+  -- A category named in full, e.g. "a beer" -> Beers, "a juice" -> Juices.
+  select c.id, c.name
+  into v_cat_id, v_cat_name
+  from categories c
+  cross join lateral (
+    select count(*)::int as n,
+           bool_and(t.tok = any(v_words)
+                    or (length(t.tok) > 3 and right(t.tok, 1) = 's'
+                        and left(t.tok, length(t.tok) - 1) = any(v_words))) as all_said
+    from regexp_split_to_table(public.siri_normalize(c.name), ' ') as t(tok)
+    where t.tok <> ''
+      and t.tok not in ('a','an','the','and','of','with','to','for','in','on','me','my','some')
+  ) s
+  where s.n > 0 and s.all_said and lower(c.name) <> 'other'
+  order by s.n desc, c.created_at
+  limit 1;
+  v_cat_found := found;
+
+  if v_best_found and v_best_hits = v_best_total then
+    -- Every word of a drink's name was said: that's the one.
+    v_have_drink := true;
+    v_drink_name := v_best_name;
+    v_drink_sold_out := v_best_sold_out;
+    v_option_label := v_best_option_label;
+    v_choices := v_best_choices;
+    v_category_name := v_best_category;
+  elsif v_cat_found then
+    -- A category was named. Prefer a drink in it that was partly named
+    -- ("lemon beer" -> Amstel Lemon); otherwise, if there's only one
+    -- available, it's that; otherwise ask which.
+    select s.name, s.sold_out, s.option_label, s.option_choices, s.category_name
+    into v_drink_name, v_drink_sold_out, v_option_label, v_choices, v_category_name
+    from public.siri_drink_scores(v_words) s
+    where s.category_id = v_cat_id and s.hits > 0
+    order by s.hits desc, s.hits::numeric / s.total desc, s.first_hit desc, s.created_at, s.name
+    limit 1;
+    v_have_drink := found;
+
+    if not v_have_drink then
+      select count(*)::int,
+             string_agg(d.name, ', ' order by d.created_at, d.name),
+             (array_agg(d.name order by d.created_at, d.name))[1]
+      into v_count, v_list, v_first
+      from drinks d
+      where d.category_id = v_cat_id and not d.sold_out;
+
+      if v_count = 0 then
+        return json_build_object('ok', false, 'message',
+          'Sorry, we''re all out of ' || v_cat_name || ' right now.');
+      elsif v_count > 1 then
+        return json_build_object('ok', false, 'message',
+          'Which one? In ' || v_cat_name || ' we''ve got ' || v_list
+          || '. Try again with the name, like: ' || v_first || ' ' || v_spoken_place || '.');
+      end if;
+
+      select d.name, d.sold_out, d.option_label, d.option_choices, v_cat_name
+      into v_drink_name, v_drink_sold_out, v_option_label, v_choices, v_category_name
+      from drinks d
+      where d.category_id = v_cat_id and not d.sold_out
+      limit 1;
+      v_have_drink := true;
+    end if;
+  elsif v_best_found then
+    -- Only part of a name was said. If several drinks fit equally well
+    -- ("amstel"), ask; otherwise go with the best fit ("coke" -> Coke Zero).
+    select count(*)::int,
+           string_agg(s.name, ' or ' order by s.created_at, s.name)
+    into v_count, v_list
+    from public.siri_drink_scores(v_words) s
+    where s.hits = v_best_hits
+      and s.total = v_best_total
+      and s.first_hit = v_best_first;
+
+    if v_count > 1 then
+      return json_build_object('ok', false, 'message',
+        'Did you mean ' || v_list || '? Try again with the full name.');
+    end if;
+
+    v_have_drink := true;
+    v_drink_name := v_best_name;
+    v_drink_sold_out := v_best_sold_out;
+    v_option_label := v_best_option_label;
+    v_choices := v_best_choices;
+    v_category_name := v_best_category;
+  end if;
+
+  if not v_have_drink then
+    select string_agg(x.name, ', ' order by x.created_at)
+    into v_list
+    from (
+      select c.name, c.created_at
+      from categories c
+      where exists (select 1 from drinks d where d.category_id = c.id and not d.sold_out)
+      order by c.created_at
+      limit 6
+    ) x;
+    return json_build_object('ok', false, 'message',
+      'Sorry, I couldn''t find that on the menu. We''ve got '
+      || coalesce(v_list, 'nothing at the moment')
+      || '. Try again with a drink name, like: a Coke Zero to the pool.');
+  end if;
+
+  if v_drink_sold_out then
+    return json_build_object('ok', false, 'message',
+      'Sorry, ' || v_drink_name || ' is sold out right now.');
+  end if;
+
+  -- Drinks with a customer choice (e.g. Ice Pop flavours) need one picked,
+  -- just like the dropdown on the website.
+  v_item_name := v_drink_name;
+  if v_choices is not null and jsonb_typeof(v_choices) = 'array'
+     and jsonb_array_length(v_choices) > 0 then
+    select e.ch
+    into v_choice
+    from jsonb_array_elements_text(v_choices) with ordinality as e(ch, ord)
+    cross join lateral (
+      select count(*)::int as n,
+             bool_and(t.tok = any(v_words)
+                      or (length(t.tok) > 3 and right(t.tok, 1) = 's'
+                          and left(t.tok, length(t.tok) - 1) = any(v_words))) as all_said
+      from regexp_split_to_table(public.siri_normalize(e.ch), ' ') as t(tok)
+      where t.tok <> ''
+    ) s
+    where s.n > 0 and s.all_said
+    order by s.n desc, e.ord
+    limit 1;
+
+    if not found then
+      select string_agg(e.ch, ', ' order by e.ord),
+             (array_agg(e.ch order by e.ord))[1]
+      into v_choice_list, v_first
+      from jsonb_array_elements_text(v_choices) with ordinality as e(ch, ord);
+      return json_build_object('ok', false, 'message',
+        'Which ' || coalesce(nullif(trim(v_option_label), ''), 'option')
+        || ' for the ' || v_drink_name || '? ' || v_choice_list
+        || '. Try again with it, like: ' || v_first || ' ' || v_drink_name
+        || ' ' || v_spoken_place || '.');
+    end if;
+
+    v_item_name := v_drink_name || ' — ' || v_choice;
+  end if;
+
+  -- Location is required, same as on the checkout screen.
+  if v_location is null then
+    return json_build_object('ok', false, 'message',
+      'Where should the ' || v_item_name || ' go? Try again with a place, like: '
+      || lower(v_qty_words[v_qty]) || ' ' || v_item_name || ' to the poolside.');
+  end if;
+
+  insert into orders (customer_name, location, priority, items, ice, comment, tip, status)
+  values (
+    v_name,
+    v_location,
+    v_priority,
+    jsonb_build_array(jsonb_build_object(
+      'name', v_item_name,
+      'category', v_category_name,
+      'quantity', v_qty
+    )),
+    v_ice,
+    'Ordered by Siri: "' || left(v_raw, 200) || '"',
+    0,
+    'pending'
+  );
+
+  v_msg := 'Got it, ' || v_name || '! ' || v_qty_words[v_qty] || ' ' || v_item_name
+    || case when v_ice then ' with ice' else '' end
+    || ', heading ' || v_spoken_place || '.';
+
+  if v_priority = 'immediate' then
+    v_msg := v_msg || ' Marked as Immediate death.';
+  end if;
+
+  select bs.siesta into v_siesta from bar_status bs where bs.id = 1;
+  if coalesce(v_siesta, false) then
+    v_msg := v_msg || ' Heads up: the barman is on a siesta, so it''ll come when he''s done.';
+  end if;
+
+  return json_build_object('ok', true, 'message', v_msg);
+end;
+$$;
+
+grant execute on function public.siri_normalize(text) to anon, authenticated;
+grant execute on function public.siri_drink_scores(text[]) to anon, authenticated;
+grant execute on function public.siri_order(text, text) to anon, authenticated;
+
+-- Make the new function available to the API straight away.
+notify pgrst, 'reload schema';

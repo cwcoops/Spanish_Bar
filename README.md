@@ -35,6 +35,9 @@ Instead run these once, in order, in the SQL Editor:
 5. [`supabase/006_drink_options.sql`](./supabase/006_drink_options.sql) —
    lets the bartender attach a choice (e.g. flavour) to a drink, and adds
    a demo "Ice Pop" so you can see it working right away.
+6. [`supabase/007_siri_orders.sql`](./supabase/007_siri_orders.sql) —
+   lets people order by voice with Siri (see "Ordering with Siri" below).
+   Safe to run more than once.
 
 All are safe to run against a database that already has drinks/orders in it.
 
@@ -149,6 +152,74 @@ Open the printed local URL. On an iPhone, use your computer's LAN IP
   of which device toggles siesta or places an order. Order History shows
   "Ordered", "Confirmed", and "Completed" times for every order so you can
   see exactly when a siesta pushed a confirmation back.
+
+## Add to Home Screen
+
+On an iPhone: open the site in Safari, tap **Share -> Add to Home Screen**.
+It gets the Cooper's Bar logo as its icon and opens full-screen like an
+app. (The barman's passcode is asked for once more the first time he
+opens the bartender screens from the home-screen icon — iOS keeps that
+separate from Safari.)
+
+## Ordering with Siri
+
+Works on any iPhone, no app to install. It's an Apple **Shortcut** that
+sends what you said to the `siri_order` database function (migration 007),
+which works out the drink, how many, ice, where you are, and how urgent —
+then places a normal order (the barman's screen beeps like any other) and
+Siri reads back a confirmation.
+
+> "Hey Siri, Cooper's Bar" -> *"What can I get you?"* ->
+> "Two cokes with ice to the poolside" ->
+> *"Got it, Boldy! Two Coke Zero with ice, heading to the poolside."*
+
+What it understands:
+- **Drink**: any drink on the menu, by full or partial name ("coke" ->
+  Coke Zero, "lemon beer" -> Amstel Lemon). A category on its own ("a
+  beer") works if there's only one available, otherwise Siri lists them
+  and asks you to try again with the name. Same for "amstel" (two match).
+  Drinks with a choice need it said ("a strawberry ice pop"). Sold-out
+  drinks are refused. One kind of drink per request.
+- **How many**: "two", "2", "a couple of", up to 10.
+- **Ice**: "with ice" / "on the rocks" ticks ice; "no ice" doesn't.
+- **Where** (required, like the checkout): pool, poolside / sun loungers,
+  dart board / darts / outdoor table, kitchen (upstairs / downstairs),
+  balcony, lounge, downstairs / indoors — or anything else said as "to the
+  ___" at the end (e.g. "to the hot tub").
+- **Urgency**: "urgent", "asap", "quickly", "dying" etc. -> Immediate
+  death; "casual" -> Casual; otherwise Spanish way (same default as the
+  checkout).
+- Every Siri order's comment shows exactly what was said ("Ordered by
+  Siri: ...") so the barman can double-check. Tip is 0.
+
+**Building the Shortcut** (once, on one iPhone — then share it):
+1. Shortcuts app -> **+**. Name it **Cooper's Bar** (the name is what you
+   say to Siri).
+2. Add **Text** — type your name exactly as you want it on orders (e.g.
+   Boldy).
+3. Add **Ask for Input** — prompt: *What can I get you?*
+4. Add **Get Contents of URL**:
+   - URL: `https://<your-project-ref>.supabase.co/rest/v1/rpc/siri_order`
+   - Method: **POST**
+   - Headers: `apikey` = your publishable/anon key (the same
+     `VITE_SUPABASE_ANON_KEY` the site uses — never the secret key)
+   - Request Body: **JSON**, two Text fields: `p_text` = *Provided Input*,
+     `p_name` = *Text* (from step 2)
+5. Add **Get Dictionary Value** — Get *Value* for key `message` in
+   *Contents of URL*.
+6. Add **Show Result** — *Dictionary Value*. (Siri speaks this.)
+7. Run it once by tapping it and choose **Always Allow** when it asks to
+   connect.
+
+To share: long-press the shortcut -> Share -> **Copy iCloud Link**, send it
+to everyone, and each person changes the name in the Text action to their
+own after adding it.
+
+Honest limitation: a website can't teach Siri a one-sentence command with
+the drink baked in ("Hey Siri, order me a coke to the poolside") — that
+needs a native App Store app. The two-step version above is the closest a
+website can get, and works on every iPhone. Tip: it can also go on the
+Action button, the Lock Screen, or Control Center.
 
 ## Notes / assumptions made while building
 
